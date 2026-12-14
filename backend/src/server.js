@@ -4,6 +4,22 @@ const path = require('node:path');
 const express = require('express');
 const cors = require('cors');
 
+// Load .env.local / .env automatically when running locally (without overwriting explicit env vars)
+for (const candidate of [
+  path.resolve(__dirname, '..', '.env.local'),
+  path.resolve(__dirname, '..', '.env'),
+  path.resolve(__dirname, '..', '..', '.env.local'),
+  path.resolve(__dirname, '..', '..', '.env'),
+]) {
+  if (fs.existsSync(candidate) && typeof process.loadEnvFile === 'function') {
+    try {
+      process.loadEnvFile(candidate);
+    } catch (_) {
+      // ignore parse errors
+    }
+  }
+}
+
 const { initDatabase } = require('./db');
 const { createAuthMiddleware } = require('./auth');
 const { initSocketServer } = require('./socket');
