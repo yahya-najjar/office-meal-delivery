@@ -296,6 +296,7 @@ async function createSchema(db) {
         id SERIAL PRIMARY KEY,
         round_id INTEGER REFERENCES ordering_rounds(id) ON DELETE CASCADE,
         order_id INTEGER REFERENCES orders(id) ON DELETE CASCADE,
+        target_audience TEXT NOT NULL DEFAULT 'ddu',
         title TEXT NOT NULL,
         body TEXT NOT NULL,
         is_read INTEGER NOT NULL DEFAULT 0,
@@ -404,6 +405,7 @@ async function createSchema(db) {
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         round_id INTEGER REFERENCES ordering_rounds(id) ON DELETE CASCADE,
         order_id INTEGER REFERENCES orders(id) ON DELETE CASCADE,
+        target_audience TEXT NOT NULL DEFAULT 'ddu',
         title TEXT NOT NULL,
         body TEXT NOT NULL,
         is_read INTEGER NOT NULL DEFAULT 0,
@@ -483,6 +485,14 @@ async function initDatabase({ dbPath, databaseUrl } = {}) {
       : createSqliteAdapter(dbPath || process.env.DB_PATH);
 
   await createSchema(db);
+  // Safe additive migration for existing databases created before target_audience existed
+  try {
+    await db.execRaw(
+      "ALTER TABLE notifications ADD COLUMN target_audience TEXT NOT NULL DEFAULT 'ddu'"
+    );
+  } catch (_) {
+    // Column already exists
+  }
   await seedInitialData(db);
   return db;
 }

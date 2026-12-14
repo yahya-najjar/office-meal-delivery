@@ -20,6 +20,7 @@ async function runTests() {
   const { port } = httpServer.address();
   const baseUrl = `http://127.0.0.1:${port}`;
   let dduSocket;
+  let empSocket;
 
   try {
     // 1. Health & production starter accounts (only admin & delivery)
@@ -169,14 +170,36 @@ async function runTests() {
     });
     const potatoSandwich = potatoRes.data.item;
 
-    // 3. DDU opens an ordering round & connects via WebSocket
+    // 3. Connect Employee via WebSocket and verify real-time notification when DDU opens a round!
+    empSocket = ioClient(baseUrl, {
+      auth: { token: ahmedToken },
+      transports: ['websocket'],
+    });
+    await new Promise((resolve, reject) => {
+      empSocket.on('connect', resolve);
+      empSocket.on('connect_error', reject);
+    });
+
+    const empRoundNotifPromise = new Promise((resolve) => {
+      empSocket.once('round:updated', resolve);
+    });
+
     const roundRes = await api(baseUrl, '/api/rounds', {
       method: 'POST',
       token: dduToken,
-      body: { title: 'Morning Breakfast' },
+      body: { title: 'Morning Breakfast', notes: 'Closes at 10:30' },
     });
     assert.equal(roundRes.status, 201);
     const roundId = roundRes.data.round.id;
+
+    const empRoundEvent = await empRoundNotifPromise;
+    assert.equal(empRoundEvent.action, 'opened');
+    assert.equal(empRoundEvent.round.id, roundId);
+    assert.ok(empRoundEvent.notification && empRoundEvent.notification.title.includes('Morning Breakfast'));
+
+    const empFeed = await api(baseUrl, '/api/notifications/feed', { token: ahmedToken });
+    assert.equal(empFeed.status, 200);
+    assert.equal(empFeed.data.notifications.length, 1);
 
     dduSocket = ioClient(baseUrl, {
       auth: { token: dduToken },
@@ -285,6 +308,7 @@ async function runTests() {
 
     console.log('ALL BACKEND TESTS PASSED SUCCESSFULLY!');
   } finally {
+    if (empSocket) empSocket.disconnect();
     if (dduSocket) dduSocket.disconnect();
     io.close();
     httpServer.close();

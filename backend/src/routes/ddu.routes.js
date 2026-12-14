@@ -437,9 +437,11 @@ function createDduRouter(db, io, { authenticate, requireRole }) {
   });
 
   router.get('/ddu/notifications', async (_req, res) => {
-    const rows = await db.queryAll('SELECT * FROM notifications ORDER BY id DESC LIMIT 50');
+    const rows = await db.queryAll(
+      "SELECT * FROM notifications WHERE target_audience = 'ddu' ORDER BY id DESC LIMIT 50"
+    );
     const unread = await db.queryOne(
-      'SELECT COUNT(*) AS cnt FROM notifications WHERE is_read = 0'
+      "SELECT COUNT(*) AS cnt FROM notifications WHERE target_audience = 'ddu' AND is_read = 0"
     );
 
     res.json({
@@ -457,7 +459,9 @@ function createDduRouter(db, io, { authenticate, requireRole }) {
   });
 
   router.patch('/ddu/notifications/read-all', async (_req, res) => {
-    await db.execute('UPDATE notifications SET is_read = 1 WHERE is_read = 0');
+    await db.execute(
+      "UPDATE notifications SET is_read = 1 WHERE target_audience = 'ddu' AND is_read = 0"
+    );
     res.json({ ok: true });
   });
 

@@ -1,6 +1,19 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+const MethodChannel _nativeChannel = MethodChannel('meal_delivery/notifications');
+
 Future<void> triggerPlatformNotification(String title, String body) async {
+  if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+    try {
+      await _nativeChannel.invokeMethod<void>('showNotification', {
+        'title': title,
+        'body': body,
+      });
+    } catch (_) {
+      // Fallback below
+    }
+  }
   try {
     await SystemSound.play(SystemSoundType.alert);
     await HapticFeedback.mediumImpact();
@@ -9,4 +22,15 @@ Future<void> triggerPlatformNotification(String title, String body) async {
   }
 }
 
-Future<bool> requestPlatformNotificationPermission() async => true;
+Future<bool> requestPlatformNotificationPermission() async {
+  if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+    try {
+      final granted =
+          await _nativeChannel.invokeMethod<bool>('requestPermission');
+      return granted ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+  return true;
+}

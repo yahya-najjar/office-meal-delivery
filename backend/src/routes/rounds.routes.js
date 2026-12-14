@@ -19,6 +19,46 @@ function formatRound(row) {
   };
 }
 
+async function createRoundAnnouncement(db, round, action) {
+  let title;
+  let body;
+
+  if (action === 'opened') {
+    title = `بدأت جولة طلب جديدة: ${round.title}`;
+    body = round.notes
+      ? `${round.notes} — يمكنك الآن اختيار وجبتك وإرسال طلبك`
+      : 'يمكنك الآن تصفح المتاجر وإرسال طلبك لقسم التوصيل';
+  } else if (action === 'open') {
+    title = `تم إعادة فتح جولة الطلب: ${round.title}`;
+    body = 'يمكنك الآن إرسال طلبك من المتاجر المتاحة';
+  } else if (action === 'closed') {
+    title = `تم إغلاق جولة الطلب: ${round.title}`;
+    body = 'قسم التوصيل في طريقه لتجهيز وشراء الطلبات من المتاجر';
+  } else if (action === 'completed') {
+    title = `وصلت الطلبات: ${round.title}`;
+    body = 'اكتملت جولة التوصيل بنجاح';
+  } else {
+    return null;
+  }
+
+  const now = nowIso();
+  const notifId = await db.insert(
+    `INSERT INTO notifications (round_id, order_id, target_audience, title, body, created_at)
+     VALUES (?, NULL, 'all', ?, ?, ?)`,
+    [round.id, title, body, now]
+  );
+
+  return {
+    id: notifId,
+    roundId: round.id,
+    orderId: null,
+    title,
+    body,
+    isRead: false,
+    createdAt: now,
+  };
+}
+
 function createRoundsRouter(db, io, { authenticate, requireRole }) {
   const router = express.Router();
 
@@ -31,6 +71,26 @@ function createRoundsRouter(db, io, { authenticate, requireRole }) {
     FROM ordering_rounds r
     LEFT JOIN users u ON u.id = r.opened_by
   `;
+
+  router.get('/notifications/feed', authenticate, async (_req, res) => {
+    const rows = await db.queryAll(
+      `SELECT * FROM notifications
+       WHERE target_audience = 'all'
+       ORDER BY id DESC
+       LIMIT 30`
+    );
+    res.json({
+      notifications: rows.map((n) => ({
+        id: Number(n.id),
+        roundId: n.round_id ? Number(n.round_id) : null,
+        orderId: n.order_id ? Number(n.order_id) : null,
+        title: n.title,
+        body: n.body,
+        isRead: Boolean(Number(n.is_read)),
+        createdAt: n.created_at,
+      })),
+    });
+  });
 
   router.get('/rounds/active', authenticate, async (_req, res) => {
     const openRound = await db.queryOne(
@@ -96,8 +156,9 @@ function createRoundsRouter(db, io, { authenticate, requireRole }) {
       await db.queryOne(`${roundSummaryQuery} WHERE r.id = ?`, [roundId])
     );
 
-    io.emit('round:updated', { round, action: 'opened' });
-    res.status(201).json({ round });
+    const notification = await createRoundAnnouncement(db, round, 'opened');
+    io.emit('round:updated', { round, action: 'opened', notification });
+    res.status(201).json({ round, notification });
   });
 
   router.patch('/rounds/:id/status', authenticate, requireRole('ddu', 'admin'), async (req, res) => {
@@ -155,8 +216,9 @@ function createRoundsRouter(db, io, { authenticate, requireRole }) {
       await db.queryOne(`${roundSummaryQuery} WHERE r.id = ?`, [roundId])
     );
 
-    io.emit('round:updated', { round, action: status });
-    res.json({ round });
+    const notification = await createRoundAnnouncement(db, round, status);
+    io.emit('round:updated', { round, action: status, notification });
+    res.json({ round, notification });
   });
 
   return router;

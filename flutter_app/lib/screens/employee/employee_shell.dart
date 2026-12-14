@@ -5,6 +5,8 @@ import '../../l10n/app_localizations.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/cart_provider.dart';
 import '../../providers/ordering_provider.dart';
+import '../../services/notification_service.dart';
+import '../../widgets/live_notification_banner.dart';
 import '../../widgets/ssf_chrome.dart';
 import '../../widgets/status_badges.dart';
 import 'cart_sheet.dart';
@@ -26,6 +28,7 @@ class _EmployeeShellState extends State<EmployeeShell> {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       context.read<OrderingProvider>().loadAll();
+      NotificationService.requestPermission();
     });
   }
 
@@ -40,6 +43,115 @@ class _EmployeeShellState extends State<EmployeeShell> {
           setState(() => _selectedIndex = 1);
         },
       ),
+    );
+  }
+
+  void _openNotificationsSheet() {
+    final ordering = context.read<OrderingProvider>();
+    ordering.markNotificationsRead();
+    ordering.refreshNotifications();
+
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (ctx) {
+        final s = ctx.tr;
+        final items = ctx.watch<OrderingProvider>().notifications;
+        return DraggableScrollableSheet(
+          expand: false,
+          initialChildSize: 0.55,
+          minChildSize: 0.35,
+          maxChildSize: 0.85,
+          builder: (_, scrollCtrl) => Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 16, 12, 12),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.notifications_active_rounded,
+                      color: AppTheme.primary,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        s.notifications,
+                        style: const TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w700,
+                          color: AppTheme.primary,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      onPressed: () => Navigator.pop(ctx),
+                      icon: const Icon(Icons.close_rounded),
+                    ),
+                  ],
+                ),
+              ),
+              const Divider(height: 1),
+              Expanded(
+                child: items.isEmpty
+                    ? Center(
+                        child: Padding(
+                          padding: const EdgeInsets.all(24),
+                          child: Text(
+                            s.noNotificationsYet,
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(color: AppTheme.textSecondary),
+                          ),
+                        ),
+                      )
+                    : ListView.separated(
+                        controller: scrollCtrl,
+                        padding: const EdgeInsets.all(14),
+                        itemCount: items.length,
+                        separatorBuilder: (_, _) => const SizedBox(height: 8),
+                        itemBuilder: (_, idx) {
+                          final n = items[idx];
+                          return Card(
+                            child: ListTile(
+                              leading: const CircleAvatar(
+                                backgroundColor: AppTheme.mintLight,
+                                foregroundColor: AppTheme.primary,
+                                child: Icon(
+                                  Icons.delivery_dining_rounded,
+                                  size: 20,
+                                ),
+                              ),
+                              title: Text(
+                                n.title,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 14,
+                                ),
+                              ),
+                              subtitle: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  const SizedBox(height: 2),
+                                  Text(n.body, style: const TextStyle(fontSize: 13)),
+                                  const SizedBox(height: 3),
+                                  Text(
+                                    formatOrderTime(n.createdAt, isArabic: s.isAr),
+                                    style: const TextStyle(
+                                      fontSize: 11.5,
+                                      color: AppTheme.textDim,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 
@@ -58,6 +170,15 @@ class _EmployeeShellState extends State<EmployeeShell> {
 
     final body = Column(
       children: [
+        if (ordering.latestBanner != null)
+          LiveNotificationBanner(
+            notification: ordering.latestBanner!,
+            onDismiss: ordering.dismissBanner,
+            onView: () {
+              ordering.dismissBanner();
+              setState(() => _selectedIndex = 0);
+            },
+          ),
         _RoundBanner(ordering: ordering),
         Expanded(
           child: IndexedStack(
@@ -125,6 +246,12 @@ class _EmployeeShellState extends State<EmployeeShell> {
               ],
             ),
           ),
+        ),
+        SsfTopbarIconButton(
+          icon: Icons.notifications_outlined,
+          tooltip: s.notifications,
+          badgeCount: ordering.unreadCount,
+          onPressed: _openNotificationsSheet,
         ),
         const SsfLanguageToggle(darkBackground: true),
         SsfTopbarIconButton(
