@@ -12,15 +12,29 @@ if (Test-Path 'C:\src\android-sdk') {
 }
 $env:PATH = "C:\src\flutter\bin;C:\src\jdk-17\bin;C:\src\android-sdk\platform-tools;$env:PATH"
 
-Write-Host 'Building Android Release APK...' -ForegroundColor Cyan
 Set-Location $appDir
+
+Write-Host '1) Building split Android Release APKs (arm64-v8a & armeabi-v7a)...' -ForegroundColor Cyan
+& $flutter build apk --release --split-per-abi
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+Write-Host '2) Building universal Android Release APK...' -ForegroundColor Cyan
 & $flutter build apk --release
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 New-Item -ItemType Directory -Force -Path $distDir | Out-Null
-$srcApk = Join-Path $appDir 'build\app\outputs\flutter-apk\app-release.apk'
-$dstApk = Join-Path $distDir 'MealDelivery-Android.apk'
-Copy-Item $srcApk $dstApk -Force
+$apkOut = Join-Path $appDir 'build\app\outputs\flutter-apk'
 
-$sizeMB = [math]::Round((Get-Item $dstApk).Length / 1MB, 2)
-Write-Host "SUCCESS! Android APK built at: $dstApk ($sizeMB MB)" -ForegroundColor Green
+$arm64Dst = Join-Path $distDir 'MealDelivery-Android-arm64.apk'
+$armv7Dst = Join-Path $distDir 'MealDelivery-Android-armeabi-v7a.apk'
+$univDst  = Join-Path $distDir 'MealDelivery-Android-universal.apk'
+
+Copy-Item (Join-Path $apkOut 'app-arm64-v8a-release.apk') $arm64Dst -Force
+Copy-Item (Join-Path $apkOut 'app-armeabi-v7a-release.apk') $armv7Dst -Force
+Copy-Item (Join-Path $apkOut 'app-release.apk') $univDst -Force
+Remove-Item (Join-Path $distDir 'MealDelivery-Android.apk') -ErrorAction SilentlyContinue
+
+foreach ($f in @($arm64Dst, $armv7Dst, $univDst)) {
+  $mb = [math]::Round((Get-Item $f).Length / 1MB, 2)
+  Write-Host "  READY: $f ($mb MB)" -ForegroundColor Green
+}

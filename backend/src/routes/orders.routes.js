@@ -1,20 +1,19 @@
 const express = require('express');
-const { runInTransaction, getSettings } = require('../db');
+const { getSettings, nowIso } = require('../db');
 
-function hydrateOrders(db, orderRows) {
+async function hydrateOrders(db, orderRows) {
   if (!orderRows.length) return [];
 
   const orderIds = orderRows.map((o) => Number(o.id));
   const placeholders = orderIds.map(() => '?').join(',');
-  const itemRows = db
-    .prepare(
-      `SELECT id, order_id, shop_id, shop_name_snapshot, item_id, item_name_snapshot,
-              unit_price, quantity, line_total, notes
-       FROM order_items
-       WHERE order_id IN (${placeholders})
-       ORDER BY shop_name_snapshot ASC, item_name_snapshot ASC`
-    )
-    .all(...orderIds);
+  const itemRows = await db.queryAll(
+    `SELECT id, order_id, shop_id, shop_name_snapshot, item_id, item_name_snapshot,
+            unit_price, quantity, line_total, notes
+     FROM order_items
+     WHERE order_id IN (${placeholders})
+     ORDER BY shop_name_snapshot ASC, item_name_snapshot ASC`,
+    orderIds
+  );
 
   const itemsByOrder = new Map();
   for (const row of itemRows) {
@@ -45,7 +44,7 @@ function hydrateOrders(db, orderRows) {
     departmentId: o.department_id ? Number(o.department_id) : null,
     departmentName: o.department_name_snapshot,
     totalAmount: Number(o.total_amount),
-    isPaid: Boolean(o.is_paid),
+    isPaid: Boolean(Number(o.is_paid)),
     paidAt: o.paid_at || null,
     notes: o.notes || '',
     createdAt: o.created_at,
@@ -56,7 +55,7 @@ function hydrateOrders(db, orderRows) {
 function createOrdersRouter(db, io, { authenticate }) {
   const router = express.Router();
 
-  router.post('/orders', authenticate, (req, res) => {
+  router.post('/orders', authenticate, async (req, res) => {
     const rawItems = Array.isArray(req.body?.items) ? req.body.items : [];
     const orderNotes = String(req.body?.notes || '').trim();
 
@@ -64,9 +63,9 @@ function createOrdersRouter(db, io, { authenticate }) {
       return res.status(400).json({ error: 'Your cart is empty. Add at least one item.' });
     }
 
-    const openRound = db
-      .prepare("SELECT id, title FROM ordering_rounds WHERE status = 'open' ORDER BY id DESC LIMIT 1")
-      .get();
+    const openRound = await db.queryOne(
+      "SELECT id, title FROM ordering_rounds WHERE status = 'open' ORDER BY id DESC LIMIT 1"
+    );
 
     if (!openRound) {
       return res.status(400).json({
@@ -74,7 +73,6 @@ function createOrdersRouter(db, io, { authenticate }) {
       });
     }
 
-    // Merge duplicate itemId entries cleanly
     const mergedMap = new Map();
     for (const entry of rawItems) {
       const itemId = Number(entry?.itemId);
@@ -101,16 +99,15 @@ function createOrdersRouter(db, io, { authenticate }) {
 
     const validatedLines = [];
     for (const entry of mergedMap.values()) {
-      const item = db
-        .prepare(
-          `SELECT i.id, i.name, i.price, i.is_available, s.id AS shop_id, s.name AS shop_name, s.is_active AS shop_active
-           FROM items i
-           JOIN shops s ON s.id = i.shop_id
-           WHERE i.id = ?`
-        )
-        .get(entry.itemId);
+      const item = await db.queryOne(
+        `SELECT i.id, i.name, i.price, i.is_available, s.id AS shop_id, s.name AS shop_name, s.is_active AS shop_active
+         FROM items i
+         JOIN shops s ON s.id = i.shop_id
+         WHERE i.id = ?`,
+        [entry.itemId]
+      );
 
-      if (!item || !item.is_available || !item.shop_active) {
+      if (!item || !Number(item.is_available) || !Number(item.shop_active)) {
         return res.status(400).json({
           error: `One or more selected items are no longer available (item #${entry.itemId})`,
         });
@@ -134,40 +131,40 @@ function createOrdersRouter(db, io, { authenticate }) {
       Math.round(validatedLines.reduce((sum, l) => sum + l.lineTotal, 0) * 100) / 100;
     const totalCount = validatedLines.reduce((sum, l) => sum + l.quantity, 0);
     const deptName = req.user.departmentName || 'General';
-    const settings = getSettings(db);
+    const settings = await getSettings(db);
+    const now = nowIso();
 
-    const { orderId, notification } = runInTransaction(db, () => {
-      const orderResult = db
-        .prepare(
-          `INSERT INTO orders (round_id, user_id, department_id, department_name_snapshot, total_amount, notes)
-           VALUES (?, ?, ?, ?, ?, ?)`
-        )
-        .run(
+    const { orderId, notification } = await db.transaction(async (tx) => {
+      const createdOrderId = await tx.insert(
+        `INSERT INTO orders (round_id, user_id, department_id, department_name_snapshot, total_amount, notes, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        [
           Number(openRound.id),
           req.user.id,
           req.user.departmentId,
           deptName,
           totalAmount,
-          orderNotes
-        );
-      const createdOrderId = Number(orderResult.lastInsertRowid);
-
-      const insItem = db.prepare(
-        `INSERT INTO order_items
-         (order_id, shop_id, shop_name_snapshot, item_id, item_name_snapshot, unit_price, quantity, line_total, notes)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          orderNotes,
+          now,
+        ]
       );
+
       for (const line of validatedLines) {
-        insItem.run(
-          createdOrderId,
-          line.shopId,
-          line.shopName,
-          line.itemId,
-          line.itemName,
-          line.unitPrice,
-          line.quantity,
-          line.lineTotal,
-          line.notes
+        await tx.execute(
+          `INSERT INTO order_items
+           (order_id, shop_id, shop_name_snapshot, item_id, item_name_snapshot, unit_price, quantity, line_total, notes)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            createdOrderId,
+            line.shopId,
+            line.shopName,
+            line.itemId,
+            line.itemName,
+            line.unitPrice,
+            line.quantity,
+            line.lineTotal,
+            line.notes,
+          ]
         );
       }
 
@@ -177,19 +174,16 @@ function createOrdersRouter(db, io, { authenticate }) {
         .join(', ');
       const extraText =
         validatedLines.length > 3 ? ` +${validatedLines.length - 3} more` : '';
-      const notifTitle = `New Order from ${req.user.fullName} (${deptName})`;
-      const notifBody = `${totalCount} item${totalCount > 1 ? 's' : ''}: ${itemSummaryText}${extraText} — ${settings.currency}${totalAmount.toFixed(2)}`;
+      const notifTitle = `طلب جديد من ${req.user.fullName} (${deptName})`;
+      const notifBody = `${totalCount} صنف: ${itemSummaryText}${extraText} — ${settings.currency}${totalAmount.toFixed(2)}`;
 
-      const notifRes = db
-        .prepare(
-          `INSERT INTO notifications (round_id, order_id, title, body)
-           VALUES (?, ?, ?, ?)`
-        )
-        .run(Number(openRound.id), createdOrderId, notifTitle, notifBody);
+      const notifId = await tx.insert(
+        `INSERT INTO notifications (round_id, order_id, title, body, created_at)
+         VALUES (?, ?, ?, ?, ?)`,
+        [Number(openRound.id), createdOrderId, notifTitle, notifBody, now]
+      );
 
-      const notifRow = db
-        .prepare('SELECT * FROM notifications WHERE id = ?')
-        .get(Number(notifRes.lastInsertRowid));
+      const notifRow = await tx.queryOne('SELECT * FROM notifications WHERE id = ?', [notifId]);
 
       return {
         orderId: createdOrderId,
@@ -199,26 +193,24 @@ function createOrdersRouter(db, io, { authenticate }) {
           orderId: Number(notifRow.order_id),
           title: notifRow.title,
           body: notifRow.body,
-          isRead: Boolean(notifRow.is_read),
+          isRead: Boolean(Number(notifRow.is_read)),
           createdAt: notifRow.created_at,
         },
       };
     });
 
-    const createdRow = db
-      .prepare(
-        `SELECT o.*, u.full_name AS user_full_name, u.username,
-                r.title AS round_title, r.status AS round_status
-         FROM orders o
-         JOIN users u ON u.id = o.user_id
-         JOIN ordering_rounds r ON r.id = o.round_id
-         WHERE o.id = ?`
-      )
-      .get(orderId);
+    const createdRow = await db.queryOne(
+      `SELECT o.*, u.full_name AS user_full_name, u.username,
+              r.title AS round_title, r.status AS round_status
+       FROM orders o
+       JOIN users u ON u.id = o.user_id
+       JOIN ordering_rounds r ON r.id = o.round_id
+       WHERE o.id = ?`,
+      [orderId]
+    );
 
-    const [order] = hydrateOrders(db, [createdRow]);
+    const [order] = await hydrateOrders(db, [createdRow]);
 
-    // Real-time push to Delivery Department Users & Admins!
     io.to('ddu_feed').emit('order:new', {
       order,
       notification,
@@ -228,35 +220,33 @@ function createOrdersRouter(db, io, { authenticate }) {
     res.status(201).json({ order });
   });
 
-  router.get('/orders/mine', authenticate, (req, res) => {
+  router.get('/orders/mine', authenticate, async (req, res) => {
     const roundId = req.query.roundId ? Number(req.query.roundId) : null;
     const rows = roundId
-      ? db
-          .prepare(
-            `SELECT o.*, u.full_name AS user_full_name, u.username,
-                    r.title AS round_title, r.status AS round_status
-             FROM orders o
-             JOIN users u ON u.id = o.user_id
-             JOIN ordering_rounds r ON r.id = o.round_id
-             WHERE o.user_id = ? AND o.round_id = ?
-             ORDER BY o.created_at DESC, o.id DESC`
-          )
-          .all(req.user.id, roundId)
-      : db
-          .prepare(
-            `SELECT o.*, u.full_name AS user_full_name, u.username,
-                    r.title AS round_title, r.status AS round_status
-             FROM orders o
-             JOIN users u ON u.id = o.user_id
-             JOIN ordering_rounds r ON r.id = o.round_id
-             WHERE o.user_id = ?
-             ORDER BY o.created_at DESC, o.id DESC
-             LIMIT 100`
-          )
-          .all(req.user.id);
+      ? await db.queryAll(
+          `SELECT o.*, u.full_name AS user_full_name, u.username,
+                  r.title AS round_title, r.status AS round_status
+           FROM orders o
+           JOIN users u ON u.id = o.user_id
+           JOIN ordering_rounds r ON r.id = o.round_id
+           WHERE o.user_id = ? AND o.round_id = ?
+           ORDER BY o.created_at DESC, o.id DESC`,
+          [req.user.id, roundId]
+        )
+      : await db.queryAll(
+          `SELECT o.*, u.full_name AS user_full_name, u.username,
+                  r.title AS round_title, r.status AS round_status
+           FROM orders o
+           JOIN users u ON u.id = o.user_id
+           JOIN ordering_rounds r ON r.id = o.round_id
+           WHERE o.user_id = ?
+           ORDER BY o.created_at DESC, o.id DESC
+           LIMIT 100`,
+          [req.user.id]
+        );
 
     res.json({
-      orders: hydrateOrders(db, rows),
+      orders: await hydrateOrders(db, rows),
     });
   });
 

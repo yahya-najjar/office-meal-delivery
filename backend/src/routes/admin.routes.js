@@ -1,62 +1,128 @@
 const express = require('express');
 const { hashPassword } = require('../auth');
-const { getSettings } = require('../db');
+const { getSettings, isUniqueViolation } = require('../db');
 
-function handleSqliteError(err, res) {
-  const msg = String(err?.message || '');
-  if (msg.includes('UNIQUE constraint failed')) {
+function handleDbError(err, res) {
+  if (isUniqueViolation(err)) {
     return res.status(409).json({ error: 'A record with that name or username already exists' });
   }
-  return res.status(500).json({ error: msg || 'Database error' });
+  return res.status(500).json({ error: err?.message || 'Database error' });
 }
 
 function createAdminRouter(db, io, { authenticate, requireRole }) {
   const router = express.Router();
   router.use('/admin', authenticate, requireRole('admin'));
 
-  // Overview stats
-  router.get('/admin/stats', (_req, res) => {
+  // Overview stats + DB persistence status
+  router.get('/admin/stats', async (_req, res) => {
+    const [depts, users, shops, items, rounds, orders, notifications] = await Promise.all([
+      db.queryOne('SELECT COUNT(*) AS c FROM departments'),
+      db.queryOne('SELECT COUNT(*) AS c FROM users'),
+      db.queryOne('SELECT COUNT(*) AS c FROM shops'),
+      db.queryOne('SELECT COUNT(*) AS c FROM items'),
+      db.queryOne('SELECT COUNT(*) AS c FROM ordering_rounds'),
+      db.queryOne('SELECT COUNT(*) AS c FROM orders'),
+      db.queryOne('SELECT COUNT(*) AS c FROM notifications'),
+    ]);
+
     const stats = {
-      departments: Number(db.prepare('SELECT COUNT(*) AS c FROM departments').get().c),
-      users: Number(db.prepare('SELECT COUNT(*) AS c FROM users').get().c),
-      shops: Number(db.prepare('SELECT COUNT(*) AS c FROM shops').get().c),
-      items: Number(db.prepare('SELECT COUNT(*) AS c FROM items').get().c),
-      rounds: Number(db.prepare('SELECT COUNT(*) AS c FROM ordering_rounds').get().c),
-      orders: Number(db.prepare('SELECT COUNT(*) AS c FROM orders').get().c),
+      departments: Number(depts.c),
+      users: Number(users.c),
+      shops: Number(shops.c),
+      items: Number(items.c),
+      rounds: Number(rounds.c),
+      orders: Number(orders.c),
+      notifications: Number(notifications.c),
+      dbEngine: db.engine,
+      dbPersistent: Boolean(db.persistent),
     };
-    res.json({ stats, settings: getSettings(db) });
+    res.json({ stats, settings: await getSettings(db) });
+  });
+
+  // --- CLEAR ORDERS / MAINTENANCE ---
+  // scope = 'all' (default) clears all rounds, orders, order_items, item progress, and notifications.
+  // scope = 'closed' clears only closed & completed rounds (leaving an open round intact).
+  // Departments, Users, Shops, Meals, and Settings are NEVER touched!
+  router.delete('/admin/orders', async (req, res) => {
+    const scope = String(req.query.scope || req.body?.scope || 'all').trim();
+    if (!['all', 'closed'].includes(scope)) {
+      return res.status(400).json({ error: 'scope must be all or closed' });
+    }
+
+    const summary = await db.transaction(async (tx) => {
+      if (scope === 'closed') {
+        const orderCnt = await tx.queryOne(
+          `SELECT COUNT(*) AS c FROM orders
+           WHERE round_id IN (SELECT id FROM ordering_rounds WHERE status IN ('closed', 'completed'))`
+        );
+        const delRounds = await tx.execute(
+          "DELETE FROM ordering_rounds WHERE status IN ('closed', 'completed')"
+        );
+        const delNotifs = await tx.execute(
+          'DELETE FROM notifications WHERE round_id IS NULL'
+        );
+        return {
+          scope,
+          deletedRounds: delRounds.changes,
+          deletedOrders: Number(orderCnt.c),
+          deletedNotifications: delNotifs.changes,
+        };
+      }
+
+      const [orderCnt, notifCnt] = await Promise.all([
+        tx.queryOne('SELECT COUNT(*) AS c FROM orders'),
+        tx.queryOne('SELECT COUNT(*) AS c FROM notifications'),
+      ]);
+      await tx.execute('DELETE FROM notifications');
+      await tx.execute('DELETE FROM round_item_progress');
+      await tx.execute('DELETE FROM order_items');
+      await tx.execute('DELETE FROM orders');
+      const delRounds = await tx.execute('DELETE FROM ordering_rounds');
+
+      return {
+        scope,
+        deletedRounds: delRounds.changes,
+        deletedOrders: Number(orderCnt.c),
+        deletedNotifications: Number(notifCnt.c),
+      };
+    });
+
+    await db.vacuum();
+    io.emit('round:updated', { round: null, action: 'cleared' });
+    res.json({ ok: true, ...summary });
   });
 
   // --- SETTINGS ---
-  router.get('/admin/settings', (_req, res) => {
-    res.json({ settings: getSettings(db) });
+  router.get('/admin/settings', async (_req, res) => {
+    res.json({ settings: await getSettings(db) });
   });
 
-  router.put('/admin/settings', (req, res) => {
+  router.put('/admin/settings', async (req, res) => {
     const appName = String(req.body?.appName || '').trim();
     const currency = String(req.body?.currency || '').trim();
     if (!appName || !currency) {
       return res.status(400).json({ error: 'appName and currency are required' });
     }
-    const upsert = db.prepare(
-      'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value'
+    await db.execute(
+      'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value',
+      ['app_name', appName]
     );
-    upsert.run('app_name', appName);
-    upsert.run('currency', currency);
-    const settings = getSettings(db);
+    await db.execute(
+      'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value',
+      ['currency', currency]
+    );
+    const settings = await getSettings(db);
     io.emit('catalog:updated', { type: 'settings', settings });
     res.json({ settings });
   });
 
   // --- DEPARTMENTS ---
-  router.get('/admin/departments', (_req, res) => {
-    const rows = db
-      .prepare(
-        `SELECT d.*, (SELECT COUNT(*) FROM users u WHERE u.department_id = d.id) AS user_count
-         FROM departments d
-         ORDER BY d.name ASC`
-      )
-      .all();
+  router.get('/admin/departments', async (_req, res) => {
+    const rows = await db.queryAll(
+      `SELECT d.*, (SELECT COUNT(*) FROM users u WHERE u.department_id = d.id) AS user_count
+       FROM departments d
+       ORDER BY d.name ASC`
+    );
     res.json({
       departments: rows.map((d) => ({
         id: Number(d.id),
@@ -68,17 +134,17 @@ function createAdminRouter(db, io, { authenticate, requireRole }) {
     });
   });
 
-  router.post('/admin/departments', (req, res) => {
+  router.post('/admin/departments', async (req, res) => {
     const name = String(req.body?.name || '').trim();
     const description = String(req.body?.description || '').trim();
     if (!name) return res.status(400).json({ error: 'Department name is required' });
 
     try {
-      const result = db
-        .prepare('INSERT INTO departments (name, description) VALUES (?, ?)')
-        .run(name, description);
-      const id = Number(result.lastInsertRowid);
-      const dept = db.prepare('SELECT * FROM departments WHERE id = ?').get(id);
+      const id = await db.insert(
+        'INSERT INTO departments (name, description) VALUES (?, ?)',
+        [name, description]
+      );
+      const dept = await db.queryOne('SELECT * FROM departments WHERE id = ?', [id]);
       res.status(201).json({
         department: {
           id: Number(dept.id),
@@ -89,29 +155,29 @@ function createAdminRouter(db, io, { authenticate, requireRole }) {
         },
       });
     } catch (err) {
-      return handleSqliteError(err, res);
+      return handleDbError(err, res);
     }
   });
 
-  router.put('/admin/departments/:id', (req, res) => {
+  router.put('/admin/departments/:id', async (req, res) => {
     const id = Number(req.params.id);
     const name = String(req.body?.name || '').trim();
     const description = String(req.body?.description || '').trim();
     if (!name) return res.status(400).json({ error: 'Department name is required' });
 
     try {
-      const result = db
-        .prepare('UPDATE departments SET name = ?, description = ? WHERE id = ?')
-        .run(name, description, id);
+      const result = await db.execute(
+        'UPDATE departments SET name = ?, description = ? WHERE id = ?',
+        [name, description, id]
+      );
       if (result.changes === 0) {
         return res.status(404).json({ error: 'Department not found' });
       }
-      const dept = db
-        .prepare(
-          `SELECT d.*, (SELECT COUNT(*) FROM users u WHERE u.department_id = d.id) AS user_count
-           FROM departments d WHERE d.id = ?`
-        )
-        .get(id);
+      const dept = await db.queryOne(
+        `SELECT d.*, (SELECT COUNT(*) FROM users u WHERE u.department_id = d.id) AS user_count
+         FROM departments d WHERE d.id = ?`,
+        [id]
+      );
       res.json({
         department: {
           id: Number(dept.id),
@@ -122,13 +188,13 @@ function createAdminRouter(db, io, { authenticate, requireRole }) {
         },
       });
     } catch (err) {
-      return handleSqliteError(err, res);
+      return handleDbError(err, res);
     }
   });
 
-  router.delete('/admin/departments/:id', (req, res) => {
+  router.delete('/admin/departments/:id', async (req, res) => {
     const id = Number(req.params.id);
-    const result = db.prepare('DELETE FROM departments WHERE id = ?').run(id);
+    const result = await db.execute('DELETE FROM departments WHERE id = ?', [id]);
     if (result.changes === 0) {
       return res.status(404).json({ error: 'Department not found' });
     }
@@ -136,16 +202,14 @@ function createAdminRouter(db, io, { authenticate, requireRole }) {
   });
 
   // --- USERS ---
-  router.get('/admin/users', (_req, res) => {
-    const rows = db
-      .prepare(
-        `SELECT u.id, u.username, u.full_name, u.role, u.department_id, u.is_active, u.created_at,
-                d.name AS department_name
-         FROM users u
-         LEFT JOIN departments d ON d.id = u.department_id
-         ORDER BY u.role ASC, u.full_name ASC`
-      )
-      .all();
+  router.get('/admin/users', async (_req, res) => {
+    const rows = await db.queryAll(
+      `SELECT u.id, u.username, u.full_name, u.role, u.department_id, u.is_active, u.created_at,
+              d.name AS department_name
+       FROM users u
+       LEFT JOIN departments d ON d.id = u.department_id
+       ORDER BY u.role ASC, u.full_name ASC`
+    );
 
     res.json({
       users: rows.map((u) => ({
@@ -155,13 +219,13 @@ function createAdminRouter(db, io, { authenticate, requireRole }) {
         role: u.role,
         departmentId: u.department_id ? Number(u.department_id) : null,
         departmentName: u.department_name || null,
-        isActive: Boolean(u.is_active),
+        isActive: Boolean(Number(u.is_active)),
         createdAt: u.created_at,
       })),
     });
   });
 
-  router.post('/admin/users', (req, res) => {
+  router.post('/admin/users', async (req, res) => {
     const username = String(req.body?.username || '').trim();
     const fullName = String(req.body?.fullName || '').trim();
     const password = String(req.body?.password || '');
@@ -180,22 +244,19 @@ function createAdminRouter(db, io, { authenticate, requireRole }) {
     }
 
     try {
-      const result = db
-        .prepare(
-          `INSERT INTO users (username, full_name, password_hash, role, department_id, is_active)
-           VALUES (?, ?, ?, ?, ?, ?)`
-        )
-        .run(username, fullName, hashPassword(password), role, departmentId, isActive ? 1 : 0);
+      const id = await db.insert(
+        `INSERT INTO users (username, full_name, password_hash, role, department_id, is_active)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+        [username, fullName, hashPassword(password), role, departmentId, isActive ? 1 : 0]
+      );
 
-      const id = Number(result.lastInsertRowid);
-      const u = db
-        .prepare(
-          `SELECT u.id, u.username, u.full_name, u.role, u.department_id, u.is_active, u.created_at,
-                  d.name AS department_name
-           FROM users u LEFT JOIN departments d ON d.id = u.department_id
-           WHERE u.id = ?`
-        )
-        .get(id);
+      const u = await db.queryOne(
+        `SELECT u.id, u.username, u.full_name, u.role, u.department_id, u.is_active, u.created_at,
+                d.name AS department_name
+         FROM users u LEFT JOIN departments d ON d.id = u.department_id
+         WHERE u.id = ?`,
+        [id]
+      );
 
       res.status(201).json({
         user: {
@@ -205,16 +266,16 @@ function createAdminRouter(db, io, { authenticate, requireRole }) {
           role: u.role,
           departmentId: u.department_id ? Number(u.department_id) : null,
           departmentName: u.department_name || null,
-          isActive: Boolean(u.is_active),
+          isActive: Boolean(Number(u.is_active)),
           createdAt: u.created_at,
         },
       });
     } catch (err) {
-      return handleSqliteError(err, res);
+      return handleDbError(err, res);
     }
   });
 
-  router.put('/admin/users/:id', (req, res) => {
+  router.put('/admin/users/:id', async (req, res) => {
     const id = Number(req.params.id);
     const username = String(req.body?.username || '').trim();
     const fullName = String(req.body?.fullName || '').trim();
@@ -235,26 +296,24 @@ function createAdminRouter(db, io, { authenticate, requireRole }) {
     }
 
     try {
-      const result = db
-        .prepare(
-          `UPDATE users
-           SET username = ?, full_name = ?, role = ?, department_id = ?, is_active = ?
-           WHERE id = ?`
-        )
-        .run(username, fullName, role, departmentId, isActive ? 1 : 0, id);
+      const result = await db.execute(
+        `UPDATE users
+         SET username = ?, full_name = ?, role = ?, department_id = ?, is_active = ?
+         WHERE id = ?`,
+        [username, fullName, role, departmentId, isActive ? 1 : 0, id]
+      );
 
       if (result.changes === 0) {
         return res.status(404).json({ error: 'User not found' });
       }
 
-      const u = db
-        .prepare(
-          `SELECT u.id, u.username, u.full_name, u.role, u.department_id, u.is_active, u.created_at,
-                  d.name AS department_name
-           FROM users u LEFT JOIN departments d ON d.id = u.department_id
-           WHERE u.id = ?`
-        )
-        .get(id);
+      const u = await db.queryOne(
+        `SELECT u.id, u.username, u.full_name, u.role, u.department_id, u.is_active, u.created_at,
+                d.name AS department_name
+         FROM users u LEFT JOIN departments d ON d.id = u.department_id
+         WHERE u.id = ?`,
+        [id]
+      );
 
       res.json({
         user: {
@@ -264,25 +323,26 @@ function createAdminRouter(db, io, { authenticate, requireRole }) {
           role: u.role,
           departmentId: u.department_id ? Number(u.department_id) : null,
           departmentName: u.department_name || null,
-          isActive: Boolean(u.is_active),
+          isActive: Boolean(Number(u.is_active)),
           createdAt: u.created_at,
         },
       });
     } catch (err) {
-      return handleSqliteError(err, res);
+      return handleDbError(err, res);
     }
   });
 
-  router.patch('/admin/users/:id/password', (req, res) => {
+  router.patch('/admin/users/:id/password', async (req, res) => {
     const id = Number(req.params.id);
     const password = String(req.body?.password || '');
     if (password.length < 4) {
       return res.status(400).json({ error: 'Password must be at least 4 characters' });
     }
 
-    const result = db
-      .prepare('UPDATE users SET password_hash = ? WHERE id = ?')
-      .run(hashPassword(password), id);
+    const result = await db.execute(
+      'UPDATE users SET password_hash = ? WHERE id = ?',
+      [hashPassword(password), id]
+    );
 
     if (result.changes === 0) {
       return res.status(404).json({ error: 'User not found' });
@@ -291,12 +351,12 @@ function createAdminRouter(db, io, { authenticate, requireRole }) {
     res.json({ ok: true });
   });
 
-  router.delete('/admin/users/:id', (req, res) => {
+  router.delete('/admin/users/:id', async (req, res) => {
     const id = Number(req.params.id);
     if (id === req.user.id) {
       return res.status(400).json({ error: 'You cannot delete your own admin account' });
     }
-    const result = db.prepare('DELETE FROM users WHERE id = ?').run(id);
+    const result = await db.execute('DELETE FROM users WHERE id = ?', [id]);
     if (result.changes === 0) {
       return res.status(404).json({ error: 'User not found' });
     }
@@ -304,25 +364,21 @@ function createAdminRouter(db, io, { authenticate, requireRole }) {
   });
 
   // --- SHOPS & ITEMS ---
-  router.get('/admin/shops', (_req, res) => {
-    const shops = db
-      .prepare('SELECT * FROM shops ORDER BY name ASC')
-      .all()
-      .map((s) => ({
-        id: Number(s.id),
-        name: s.name,
-        description: s.description,
-        category: s.category,
-        phone: s.phone,
-        icon: s.icon,
-        isActive: Boolean(s.is_active),
-        createdAt: s.created_at,
-        items: [],
-      }));
+  router.get('/admin/shops', async (_req, res) => {
+    const shopRows = await db.queryAll('SELECT * FROM shops ORDER BY name ASC');
+    const shops = shopRows.map((s) => ({
+      id: Number(s.id),
+      name: s.name,
+      description: s.description,
+      category: s.category,
+      phone: s.phone,
+      icon: s.icon,
+      isActive: Boolean(Number(s.is_active)),
+      createdAt: s.created_at,
+      items: [],
+    }));
 
-    const items = db
-      .prepare('SELECT * FROM items ORDER BY category ASC, name ASC')
-      .all();
+    const items = await db.queryAll('SELECT * FROM items ORDER BY category ASC, name ASC');
 
     const shopMap = new Map(shops.map((s) => [s.id, s]));
     for (const i of items) {
@@ -335,7 +391,7 @@ function createAdminRouter(db, io, { authenticate, requireRole }) {
           description: i.description,
           price: Number(i.price),
           category: i.category,
-          isAvailable: Boolean(i.is_available),
+          isAvailable: Boolean(Number(i.is_available)),
           createdAt: i.created_at,
         });
       }
@@ -344,7 +400,7 @@ function createAdminRouter(db, io, { authenticate, requireRole }) {
     res.json({ shops });
   });
 
-  router.post('/admin/shops', (req, res) => {
+  router.post('/admin/shops', async (req, res) => {
     const name = String(req.body?.name || '').trim();
     const description = String(req.body?.description || '').trim();
     const category = String(req.body?.category || 'Restaurant').trim();
@@ -355,14 +411,13 @@ function createAdminRouter(db, io, { authenticate, requireRole }) {
     if (!name) return res.status(400).json({ error: 'Shop name is required' });
 
     try {
-      const result = db
-        .prepare(
-          `INSERT INTO shops (name, description, category, phone, icon, is_active)
-           VALUES (?, ?, ?, ?, ?, ?)`
-        )
-        .run(name, description, category, phone, icon, isActive ? 1 : 0);
+      const id = await db.insert(
+        `INSERT INTO shops (name, description, category, phone, icon, is_active)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+        [name, description, category, phone, icon, isActive ? 1 : 0]
+      );
 
-      const s = db.prepare('SELECT * FROM shops WHERE id = ?').get(Number(result.lastInsertRowid));
+      const s = await db.queryOne('SELECT * FROM shops WHERE id = ?', [id]);
       io.emit('catalog:updated', { type: 'shop_created' });
       res.status(201).json({
         shop: {
@@ -372,17 +427,17 @@ function createAdminRouter(db, io, { authenticate, requireRole }) {
           category: s.category,
           phone: s.phone,
           icon: s.icon,
-          isActive: Boolean(s.is_active),
+          isActive: Boolean(Number(s.is_active)),
           createdAt: s.created_at,
           items: [],
         },
       });
     } catch (err) {
-      return handleSqliteError(err, res);
+      return handleDbError(err, res);
     }
   });
 
-  router.put('/admin/shops/:id', (req, res) => {
+  router.put('/admin/shops/:id', async (req, res) => {
     const id = Number(req.params.id);
     const name = String(req.body?.name || '').trim();
     const description = String(req.body?.description || '').trim();
@@ -394,18 +449,17 @@ function createAdminRouter(db, io, { authenticate, requireRole }) {
     if (!name) return res.status(400).json({ error: 'Shop name is required' });
 
     try {
-      const result = db
-        .prepare(
-          `UPDATE shops
-           SET name = ?, description = ?, category = ?, phone = ?, icon = ?, is_active = ?
-           WHERE id = ?`
-        )
-        .run(name, description, category, phone, icon, isActive ? 1 : 0, id);
+      const result = await db.execute(
+        `UPDATE shops
+         SET name = ?, description = ?, category = ?, phone = ?, icon = ?, is_active = ?
+         WHERE id = ?`,
+        [name, description, category, phone, icon, isActive ? 1 : 0, id]
+      );
 
       if (result.changes === 0) {
         return res.status(404).json({ error: 'Shop not found' });
       }
-      const s = db.prepare('SELECT * FROM shops WHERE id = ?').get(id);
+      const s = await db.queryOne('SELECT * FROM shops WHERE id = ?', [id]);
       io.emit('catalog:updated', { type: 'shop_updated' });
       res.json({
         shop: {
@@ -415,18 +469,18 @@ function createAdminRouter(db, io, { authenticate, requireRole }) {
           category: s.category,
           phone: s.phone,
           icon: s.icon,
-          isActive: Boolean(s.is_active),
+          isActive: Boolean(Number(s.is_active)),
           createdAt: s.created_at,
         },
       });
     } catch (err) {
-      return handleSqliteError(err, res);
+      return handleDbError(err, res);
     }
   });
 
-  router.delete('/admin/shops/:id', (req, res) => {
+  router.delete('/admin/shops/:id', async (req, res) => {
     const id = Number(req.params.id);
-    const result = db.prepare('DELETE FROM shops WHERE id = ?').run(id);
+    const result = await db.execute('DELETE FROM shops WHERE id = ?', [id]);
     if (result.changes === 0) {
       return res.status(404).json({ error: 'Shop not found' });
     }
@@ -434,7 +488,7 @@ function createAdminRouter(db, io, { authenticate, requireRole }) {
     res.json({ ok: true });
   });
 
-  router.post('/admin/shops/:shopId/items', (req, res) => {
+  router.post('/admin/shops/:shopId/items', async (req, res) => {
     const shopId = Number(req.params.shopId);
     const name = String(req.body?.name || '').trim();
     const description = String(req.body?.description || '').trim();
@@ -447,17 +501,16 @@ function createAdminRouter(db, io, { authenticate, requireRole }) {
       return res.status(400).json({ error: 'Price must be a valid non-negative number' });
     }
 
-    const shop = db.prepare('SELECT id FROM shops WHERE id = ?').get(shopId);
+    const shop = await db.queryOne('SELECT id FROM shops WHERE id = ?', [shopId]);
     if (!shop) return res.status(404).json({ error: 'Shop not found' });
 
-    const result = db
-      .prepare(
-        `INSERT INTO items (shop_id, name, description, price, category, is_available)
-         VALUES (?, ?, ?, ?, ?, ?)`
-      )
-      .run(shopId, name, description, Math.round(price * 100) / 100, category, isAvailable ? 1 : 0);
+    const id = await db.insert(
+      `INSERT INTO items (shop_id, name, description, price, category, is_available)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+      [shopId, name, description, Math.round(price * 100) / 100, category, isAvailable ? 1 : 0]
+    );
 
-    const item = db.prepare('SELECT * FROM items WHERE id = ?').get(Number(result.lastInsertRowid));
+    const item = await db.queryOne('SELECT * FROM items WHERE id = ?', [id]);
     io.emit('catalog:updated', { type: 'item_created', shopId });
     res.status(201).json({
       item: {
@@ -467,13 +520,13 @@ function createAdminRouter(db, io, { authenticate, requireRole }) {
         description: item.description,
         price: Number(item.price),
         category: item.category,
-        isAvailable: Boolean(item.is_available),
+        isAvailable: Boolean(Number(item.is_available)),
         createdAt: item.created_at,
       },
     });
   });
 
-  router.put('/admin/items/:id', (req, res) => {
+  router.put('/admin/items/:id', async (req, res) => {
     const id = Number(req.params.id);
     const name = String(req.body?.name || '').trim();
     const description = String(req.body?.description || '').trim();
@@ -486,18 +539,17 @@ function createAdminRouter(db, io, { authenticate, requireRole }) {
       return res.status(400).json({ error: 'Price must be a valid non-negative number' });
     }
 
-    const result = db
-      .prepare(
-        `UPDATE items
-         SET name = ?, description = ?, price = ?, category = ?, is_available = ?
-         WHERE id = ?`
-      )
-      .run(name, description, Math.round(price * 100) / 100, category, isAvailable ? 1 : 0, id);
+    const result = await db.execute(
+      `UPDATE items
+       SET name = ?, description = ?, price = ?, category = ?, is_available = ?
+       WHERE id = ?`,
+      [name, description, Math.round(price * 100) / 100, category, isAvailable ? 1 : 0, id]
+    );
 
     if (result.changes === 0) {
       return res.status(404).json({ error: 'Item not found' });
     }
-    const item = db.prepare('SELECT * FROM items WHERE id = ?').get(id);
+    const item = await db.queryOne('SELECT * FROM items WHERE id = ?', [id]);
     io.emit('catalog:updated', { type: 'item_updated', shopId: Number(item.shop_id) });
     res.json({
       item: {
@@ -507,15 +559,15 @@ function createAdminRouter(db, io, { authenticate, requireRole }) {
         description: item.description,
         price: Number(item.price),
         category: item.category,
-        isAvailable: Boolean(item.is_available),
+        isAvailable: Boolean(Number(item.is_available)),
         createdAt: item.created_at,
       },
     });
   });
 
-  router.delete('/admin/items/:id', (req, res) => {
+  router.delete('/admin/items/:id', async (req, res) => {
     const id = Number(req.params.id);
-    const result = db.prepare('DELETE FROM items WHERE id = ?').run(id);
+    const result = await db.execute('DELETE FROM items WHERE id = ?', [id]);
     if (result.changes === 0) {
       return res.status(404).json({ error: 'Item not found' });
     }

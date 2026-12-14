@@ -1,55 +1,50 @@
 const express = require('express');
+const { nowIso } = require('../db');
 const { hydrateOrders } = require('./orders.routes');
 const { formatRound } = require('./rounds.routes');
 
-function buildRoundDashboard(db, roundId) {
-  const roundRow = db
-    .prepare(
-      `SELECT r.*, u.full_name AS opened_by_name,
-              (SELECT COUNT(*) FROM orders o WHERE o.round_id = r.id) AS order_count,
-              (SELECT COALESCE(SUM(o.total_amount), 0) FROM orders o WHERE o.round_id = r.id) AS total_amount,
-              (SELECT COALESCE(SUM(CASE WHEN o.is_paid = 1 THEN o.total_amount ELSE 0 END), 0)
-               FROM orders o WHERE o.round_id = r.id) AS paid_amount
-       FROM ordering_rounds r
-       LEFT JOIN users u ON u.id = r.opened_by
-       WHERE r.id = ?`
-    )
-    .get(roundId);
+async function buildRoundDashboard(db, roundId) {
+  const roundRow = await db.queryOne(
+    `SELECT r.*, u.full_name AS opened_by_name,
+            (SELECT COUNT(*) FROM orders o WHERE o.round_id = r.id) AS order_count,
+            (SELECT COALESCE(SUM(o.total_amount), 0) FROM orders o WHERE o.round_id = r.id) AS total_amount,
+            (SELECT COALESCE(SUM(CASE WHEN o.is_paid = 1 THEN o.total_amount ELSE 0 END), 0)
+             FROM orders o WHERE o.round_id = r.id) AS paid_amount
+     FROM ordering_rounds r
+     LEFT JOIN users u ON u.id = r.opened_by
+     WHERE r.id = ?`,
+    [roundId]
+  );
 
   if (!roundRow) return null;
 
-  const orderRows = db
-    .prepare(
-      `SELECT o.*, u.full_name AS user_full_name, u.username,
-              r.title AS round_title, r.status AS round_status
-       FROM orders o
-       JOIN users u ON u.id = o.user_id
-       JOIN ordering_rounds r ON r.id = o.round_id
-       WHERE o.round_id = ?
-       ORDER BY o.created_at DESC, o.id DESC`
-    )
-    .all(roundId);
+  const orderRows = await db.queryAll(
+    `SELECT o.*, u.full_name AS user_full_name, u.username,
+            r.title AS round_title, r.status AS round_status
+     FROM orders o
+     JOIN users u ON u.id = o.user_id
+     JOIN ordering_rounds r ON r.id = o.round_id
+     WHERE o.round_id = ?
+     ORDER BY o.created_at DESC, o.id DESC`,
+    [roundId]
+  );
 
-  const orders = hydrateOrders(db, orderRows);
+  const orders = await hydrateOrders(db, orderRows);
 
-  // Load shop phones for convenience when DDU calls/visits shops
   const shopPhones = new Map();
-  for (const s of db.prepare('SELECT name, phone, icon FROM shops').all()) {
+  for (const s of await db.queryAll('SELECT name, phone, icon FROM shops')) {
     shopPhones.set(s.name, { phone: s.phone || '', icon: s.icon || 'restaurant' });
   }
 
-  // Load prepared checkboxes for this round
   const progressMap = new Map();
-  const progressRows = db
-    .prepare(
-      'SELECT shop_name, item_name, is_prepared FROM round_item_progress WHERE round_id = ?'
-    )
-    .all(roundId);
+  const progressRows = await db.queryAll(
+    'SELECT shop_name, item_name, is_prepared FROM round_item_progress WHERE round_id = ?',
+    [roundId]
+  );
   for (const p of progressRows) {
-    progressMap.set(`${p.shop_name}::${p.item_name}`, Boolean(p.is_prepared));
+    progressMap.set(`${p.shop_name}::${p.item_name}`, Boolean(Number(p.is_prepared)));
   }
 
-  // 1) Aggregate items across ALL departments
   const itemAggMap = new Map();
   let totalItemsCount = 0;
 
@@ -88,7 +83,6 @@ function buildRoundDashboard(db, roundId) {
     return a.itemName.localeCompare(b.itemName);
   });
 
-  // Group aggregated items by shop for the DDU shop run
   const shopMap = new Map();
   for (const item of allItems) {
     if (!shopMap.has(item.shopName)) {
@@ -117,7 +111,6 @@ function buildRoundDashboard(db, roundId) {
     a.shopName.localeCompare(b.shopName)
   );
 
-  // 2) Aggregate orders by department and by user within each department
   const deptMap = new Map();
   for (const order of orders) {
     const deptKey = order.departmentId ? `id:${order.departmentId}` : `name:${order.departmentName}`;
@@ -231,18 +224,18 @@ function createDduRouter(db, io, { authenticate, requireRole }) {
   const router = express.Router();
   router.use('/ddu', authenticate, requireRole('ddu', 'admin'));
 
-  router.get('/ddu/rounds/:roundId/overview', (req, res) => {
+  router.get('/ddu/rounds/:roundId/overview', async (req, res) => {
     const roundId = Number(req.params.roundId);
-    const data = buildRoundDashboard(db, roundId);
+    const data = await buildRoundDashboard(db, roundId);
     if (!data) {
       return res.status(404).json({ error: 'Ordering round not found' });
     }
     res.json(data);
   });
 
-  router.get('/ddu/rounds/:roundId/items-summary', (req, res) => {
+  router.get('/ddu/rounds/:roundId/items-summary', async (req, res) => {
     const roundId = Number(req.params.roundId);
-    const data = buildRoundDashboard(db, roundId);
+    const data = await buildRoundDashboard(db, roundId);
     if (!data) {
       return res.status(404).json({ error: 'Ordering round not found' });
     }
@@ -253,9 +246,9 @@ function createDduRouter(db, io, { authenticate, requireRole }) {
     });
   });
 
-  router.get('/ddu/rounds/:roundId/departments', (req, res) => {
+  router.get('/ddu/rounds/:roundId/departments', async (req, res) => {
     const roundId = Number(req.params.roundId);
-    const data = buildRoundDashboard(db, roundId);
+    const data = await buildRoundDashboard(db, roundId);
     if (!data) {
       return res.status(404).json({ error: 'Ordering round not found' });
     }
@@ -266,7 +259,7 @@ function createDduRouter(db, io, { authenticate, requireRole }) {
     });
   });
 
-  router.patch('/ddu/rounds/:roundId/items-progress', (req, res) => {
+  router.patch('/ddu/rounds/:roundId/items-progress', async (req, res) => {
     const roundId = Number(req.params.roundId);
     const shopName = String(req.body?.shopName || '').trim();
     const itemName = String(req.body?.itemName || '').trim();
@@ -276,17 +269,21 @@ function createDduRouter(db, io, { authenticate, requireRole }) {
       return res.status(400).json({ error: 'shopName and itemName are required' });
     }
 
-    const roundExists = db.prepare('SELECT id FROM ordering_rounds WHERE id = ?').get(roundId);
+    const roundExists = await db.queryOne(
+      'SELECT id FROM ordering_rounds WHERE id = ?',
+      [roundId]
+    );
     if (!roundExists) {
       return res.status(404).json({ error: 'Ordering round not found' });
     }
 
-    db.prepare(
+    await db.execute(
       `INSERT INTO round_item_progress (round_id, shop_name, item_name, is_prepared)
        VALUES (?, ?, ?, ?)
-       ON CONFLICT(round_id, shop_name, item_name)
-       DO UPDATE SET is_prepared = excluded.is_prepared`
-    ).run(roundId, shopName, itemName, isPrepared ? 1 : 0);
+       ON CONFLICT (round_id, shop_name, item_name)
+       DO UPDATE SET is_prepared = excluded.is_prepared`,
+      [roundId, shopName, itemName, isPrepared ? 1 : 0]
+    );
 
     io.to('ddu_feed').emit('round:progress_updated', {
       roundId,
@@ -298,31 +295,34 @@ function createDduRouter(db, io, { authenticate, requireRole }) {
     res.json({ ok: true, roundId, shopName, itemName, isPrepared });
   });
 
-  router.patch('/ddu/rounds/:roundId/users/:userId/payment', (req, res) => {
+  router.patch('/ddu/rounds/:roundId/users/:userId/payment', async (req, res) => {
     const roundId = Number(req.params.roundId);
     const userId = Number(req.params.userId);
     const isPaid = Boolean(req.body?.isPaid);
 
-    const existing = db
-      .prepare('SELECT COUNT(*) AS cnt FROM orders WHERE round_id = ? AND user_id = ?')
-      .get(roundId, userId);
+    const existing = await db.queryOne(
+      'SELECT COUNT(*) AS cnt FROM orders WHERE round_id = ? AND user_id = ?',
+      [roundId, userId]
+    );
 
     if (!existing || Number(existing.cnt) === 0) {
       return res.status(404).json({ error: 'No orders found for this user in this round' });
     }
 
     if (isPaid) {
-      db.prepare(
+      await db.execute(
         `UPDATE orders
-         SET is_paid = 1, paid_at = datetime('now'), paid_marked_by = ?
-         WHERE round_id = ? AND user_id = ?`
-      ).run(req.user.id, roundId, userId);
+         SET is_paid = 1, paid_at = ?, paid_marked_by = ?
+         WHERE round_id = ? AND user_id = ?`,
+        [nowIso(), req.user.id, roundId, userId]
+      );
     } else {
-      db.prepare(
+      await db.execute(
         `UPDATE orders
          SET is_paid = 0, paid_at = NULL, paid_marked_by = NULL
-         WHERE round_id = ? AND user_id = ?`
-      ).run(roundId, userId);
+         WHERE round_id = ? AND user_id = ?`,
+        [roundId, userId]
+      );
     }
 
     io.to('ddu_feed').emit('payment:updated', { roundId, userId, isPaid });
@@ -331,48 +331,53 @@ function createDduRouter(db, io, { authenticate, requireRole }) {
     res.json({ ok: true, roundId, userId, isPaid });
   });
 
-  router.post('/ddu/rounds/:roundId/department-payment', (req, res) => {
+  router.post('/ddu/rounds/:roundId/department-payment', async (req, res) => {
     const roundId = Number(req.params.roundId);
     const departmentId = req.body?.departmentId ? Number(req.body.departmentId) : null;
     const departmentName = String(req.body?.departmentName || '').trim();
     const isPaid = Boolean(req.body?.isPaid);
 
     let affectedUsers = [];
+    const now = nowIso();
     if (departmentId) {
-      affectedUsers = db
-        .prepare('SELECT DISTINCT user_id FROM orders WHERE round_id = ? AND department_id = ?')
-        .all(roundId, departmentId);
+      affectedUsers = await db.queryAll(
+        'SELECT DISTINCT user_id FROM orders WHERE round_id = ? AND department_id = ?',
+        [roundId, departmentId]
+      );
       if (isPaid) {
-        db.prepare(
+        await db.execute(
           `UPDATE orders
-           SET is_paid = 1, paid_at = datetime('now'), paid_marked_by = ?
-           WHERE round_id = ? AND department_id = ?`
-        ).run(req.user.id, roundId, departmentId);
+           SET is_paid = 1, paid_at = ?, paid_marked_by = ?
+           WHERE round_id = ? AND department_id = ?`,
+          [now, req.user.id, roundId, departmentId]
+        );
       } else {
-        db.prepare(
+        await db.execute(
           `UPDATE orders
            SET is_paid = 0, paid_at = NULL, paid_marked_by = NULL
-           WHERE round_id = ? AND department_id = ?`
-        ).run(roundId, departmentId);
+           WHERE round_id = ? AND department_id = ?`,
+          [roundId, departmentId]
+        );
       }
     } else if (departmentName) {
-      affectedUsers = db
-        .prepare(
-          'SELECT DISTINCT user_id FROM orders WHERE round_id = ? AND department_name_snapshot = ?'
-        )
-        .all(roundId, departmentName);
+      affectedUsers = await db.queryAll(
+        'SELECT DISTINCT user_id FROM orders WHERE round_id = ? AND department_name_snapshot = ?',
+        [roundId, departmentName]
+      );
       if (isPaid) {
-        db.prepare(
+        await db.execute(
           `UPDATE orders
-           SET is_paid = 1, paid_at = datetime('now'), paid_marked_by = ?
-           WHERE round_id = ? AND department_name_snapshot = ?`
-        ).run(req.user.id, roundId, departmentName);
+           SET is_paid = 1, paid_at = ?, paid_marked_by = ?
+           WHERE round_id = ? AND department_name_snapshot = ?`,
+          [now, req.user.id, roundId, departmentName]
+        );
       } else {
-        db.prepare(
+        await db.execute(
           `UPDATE orders
            SET is_paid = 0, paid_at = NULL, paid_marked_by = NULL
-           WHERE round_id = ? AND department_name_snapshot = ?`
-        ).run(roundId, departmentName);
+           WHERE round_id = ? AND department_name_snapshot = ?`,
+          [roundId, departmentName]
+        );
       }
     } else {
       return res.status(400).json({ error: 'departmentId or departmentName is required' });
@@ -395,25 +400,28 @@ function createDduRouter(db, io, { authenticate, requireRole }) {
     res.json({ ok: true, roundId, departmentId, departmentName, isPaid });
   });
 
-  router.patch('/ddu/orders/:orderId/payment', (req, res) => {
+  router.patch('/ddu/orders/:orderId/payment', async (req, res) => {
     const orderId = Number(req.params.orderId);
     const isPaid = Boolean(req.body?.isPaid);
 
-    const order = db
-      .prepare('SELECT id, round_id, user_id FROM orders WHERE id = ?')
-      .get(orderId);
+    const order = await db.queryOne(
+      'SELECT id, round_id, user_id FROM orders WHERE id = ?',
+      [orderId]
+    );
     if (!order) {
       return res.status(404).json({ error: 'Order not found' });
     }
 
     if (isPaid) {
-      db.prepare(
-        `UPDATE orders SET is_paid = 1, paid_at = datetime('now'), paid_marked_by = ? WHERE id = ?`
-      ).run(req.user.id, orderId);
+      await db.execute(
+        'UPDATE orders SET is_paid = 1, paid_at = ?, paid_marked_by = ? WHERE id = ?',
+        [nowIso(), req.user.id, orderId]
+      );
     } else {
-      db.prepare(
-        `UPDATE orders SET is_paid = 0, paid_at = NULL, paid_marked_by = NULL WHERE id = ?`
-      ).run(orderId);
+      await db.execute(
+        'UPDATE orders SET is_paid = 0, paid_at = NULL, paid_marked_by = NULL WHERE id = ?',
+        [orderId]
+      );
     }
 
     const payload = {
@@ -428,13 +436,11 @@ function createDduRouter(db, io, { authenticate, requireRole }) {
     res.json({ ok: true, ...payload });
   });
 
-  router.get('/ddu/notifications', (_req, res) => {
-    const rows = db
-      .prepare('SELECT * FROM notifications ORDER BY id DESC LIMIT 50')
-      .all();
-    const unread = db
-      .prepare('SELECT COUNT(*) AS cnt FROM notifications WHERE is_read = 0')
-      .get();
+  router.get('/ddu/notifications', async (_req, res) => {
+    const rows = await db.queryAll('SELECT * FROM notifications ORDER BY id DESC LIMIT 50');
+    const unread = await db.queryOne(
+      'SELECT COUNT(*) AS cnt FROM notifications WHERE is_read = 0'
+    );
 
     res.json({
       unreadCount: Number(unread.cnt),
@@ -444,20 +450,20 @@ function createDduRouter(db, io, { authenticate, requireRole }) {
         orderId: n.order_id ? Number(n.order_id) : null,
         title: n.title,
         body: n.body,
-        isRead: Boolean(n.is_read),
+        isRead: Boolean(Number(n.is_read)),
         createdAt: n.created_at,
       })),
     });
   });
 
-  router.patch('/ddu/notifications/read-all', (_req, res) => {
-    db.prepare('UPDATE notifications SET is_read = 1 WHERE is_read = 0').run();
+  router.patch('/ddu/notifications/read-all', async (_req, res) => {
+    await db.execute('UPDATE notifications SET is_read = 1 WHERE is_read = 0');
     res.json({ ok: true });
   });
 
-  router.patch('/ddu/notifications/:id/read', (req, res) => {
+  router.patch('/ddu/notifications/:id/read', async (req, res) => {
     const id = Number(req.params.id);
-    db.prepare('UPDATE notifications SET is_read = 1 WHERE id = ?').run(id);
+    await db.execute('UPDATE notifications SET is_read = 1 WHERE id = ?', [id]);
     res.json({ ok: true });
   });
 

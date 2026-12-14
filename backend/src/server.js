@@ -14,8 +14,8 @@ const { createOrdersRouter } = require('./routes/orders.routes');
 const { createDduRouter } = require('./routes/ddu.routes');
 const { createAdminRouter } = require('./routes/admin.routes');
 
-function createApp({ dbPath } = {}) {
-  const db = initDatabase(dbPath || process.env.DB_PATH);
+async function createApp({ dbPath, databaseUrl } = {}) {
+  const db = await initDatabase({ dbPath, databaseUrl });
   const app = express();
   const httpServer = http.createServer(app);
   const io = initSocketServer(httpServer, db);
@@ -26,7 +26,12 @@ function createApp({ dbPath } = {}) {
   app.use(express.json({ limit: '2mb' }));
 
   app.get('/api/health', (_req, res) => {
-    res.json({ ok: true, time: new Date().toISOString() });
+    res.json({
+      ok: true,
+      dbEngine: db.engine,
+      dbPersistent: Boolean(db.persistent),
+      time: new Date().toISOString(),
+    });
   });
 
   app.use('/api', createAuthRouter(db, authMiddleware));
@@ -62,10 +67,18 @@ function createApp({ dbPath } = {}) {
 if (require.main === module) {
   const port = Number(process.env.PORT || 3000);
   const host = process.env.HOST || '0.0.0.0';
-  const { httpServer } = createApp();
-  httpServer.listen(port, host, () => {
-    console.log(`Meal Delivery backend listening on http://${host}:${port}`);
-  });
+  createApp()
+    .then(({ httpServer, db }) => {
+      httpServer.listen(port, host, () => {
+        console.log(
+          `Meal Delivery backend listening on http://${host}:${port} (db=${db.engine}, persistent=${db.persistent})`
+        );
+      });
+    })
+    .catch((err) => {
+      console.error('Failed to initialize server:', err);
+      process.exit(1);
+    });
 }
 
 module.exports = { createApp };

@@ -4,8 +4,10 @@ import '../../config/app_theme.dart';
 import '../../l10n/app_localizations.dart';
 import '../../models/models.dart';
 import '../../providers/auth_provider.dart';
+import '../../providers/ddu_provider.dart';
 import '../../services/api_service.dart';
 import '../../widgets/ssf_chrome.dart';
+import '../../widgets/status_badges.dart';
 
 class AdminSettingsTab extends StatefulWidget {
   const AdminSettingsTab({super.key});
@@ -20,6 +22,7 @@ class _AdminSettingsTabState extends State<AdminSettingsTab> {
   Map<String, dynamic> _stats = {};
   bool _loading = true;
   bool _saving = false;
+  bool _clearing = false;
 
   @override
   void initState() {
@@ -85,6 +88,62 @@ class _AdminSettingsTabState extends State<AdminSettingsTab> {
     }
   }
 
+  Future<void> _clearOrders({required String scope}) async {
+    final s = context.trRead;
+    final isAll = scope == 'all';
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(s.clearOrdersConfirmTitle),
+        content: Text(
+          isAll ? s.clearAllOrdersConfirm : s.clearClosedOrdersConfirm,
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(s.cancel),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: AppTheme.danger),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(isAll ? s.clearAllOrdersBtn : s.clearClosedOrdersBtn),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true || !mounted) return;
+
+    setState(() => _clearing = true);
+    try {
+      final api = context.read<ApiService>();
+      final ddu = context.read<DduProvider>();
+      final res = await api.delete('/api/admin/orders?scope=$scope');
+      final deletedOrders = (res['deletedOrders'] as num?)?.toInt() ?? 0;
+      final deletedRounds = (res['deletedRounds'] as num?)?.toInt() ?? 0;
+
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(s.ordersClearedResult(deletedOrders, deletedRounds)),
+          backgroundColor: AppTheme.success,
+        ),
+      );
+      await Future.wait([
+        _load(),
+        ddu.loadDashboard(keepSelected: false),
+      ]);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(e.toString()), backgroundColor: AppTheme.danger),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _clearing = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = context.tr;
@@ -92,101 +151,223 @@ class _AdminSettingsTabState extends State<AdminSettingsTab> {
       return const Center(child: CircularProgressIndicator());
     }
 
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        Text(
-          s.systemOverview,
-          style: const TextStyle(
-            fontSize: 18,
-            fontWeight: FontWeight.w700,
-            color: AppTheme.primary,
+    final isPg = _stats['dbEngine'] == 'postgres';
+    final isPersistent = _stats['dbPersistent'] == true;
+
+    return RefreshIndicator(
+      onRefresh: _load,
+      child: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          Text(
+            s.systemOverview,
+            style: const TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.w700,
+              color: AppTheme.primary,
+            ),
           ),
-        ),
-        const SizedBox(height: 12),
-        Wrap(
-          spacing: 12,
-          runSpacing: 12,
-          children: [
-            _StatCard(s.navDepartments, '${_stats['departments'] ?? 0}', Icons.apartment_rounded),
-            _StatCard(s.navUsers, '${_stats['users'] ?? 0}', Icons.people_rounded),
-            _StatCard(s.navShops, '${_stats['shops'] ?? 0}', Icons.storefront_rounded),
-            _StatCard(s.statMeals, '${_stats['items'] ?? 0}', Icons.fastfood_rounded),
-            _StatCard(s.statRounds, '${_stats['rounds'] ?? 0}', Icons.schedule_rounded),
-            _StatCard(s.navOrdersDdu, '${_stats['orders'] ?? 0}', Icons.receipt_long_rounded),
-          ],
-        ),
-        const SizedBox(height: 24),
-        ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 520),
-          child: Card(
-            child: Padding(
-              padding: const EdgeInsets.all(20),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    s.appSettings,
-                    style: const TextStyle(
-                      fontSize: 17,
-                      fontWeight: FontWeight.w700,
-                      color: AppTheme.primary,
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  TextField(
-                    controller: _appNameCtrl,
-                    decoration: InputDecoration(
-                      labelText: s.appNameField,
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  TextField(
-                    controller: _currencyCtrl,
-                    decoration: InputDecoration(
-                      labelText: s.currencyField,
-                      hintText: 'ل.س / ر.س / ج.م / \$',
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 6,
-                    children: [
-                      for (final sym in const [
-                        'ل.س ',
-                        'ر.س ',
-                        'ج.م ',
-                        'د.إ ',
-                        '\$',
-                        '€',
-                      ])
-                        ActionChip(
-                          label: Text(sym.trim()),
-                          onPressed: () =>
-                              setState(() => _currencyCtrl.text = sym),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 18),
-                  SsfGoldButton(
-                    onPressed: _saving ? null : _save,
-                    height: 46,
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 12,
+            runSpacing: 12,
+            children: [
+              _StatCard(s.navDepartments, '${_stats['departments'] ?? 0}', Icons.apartment_rounded),
+              _StatCard(s.navUsers, '${_stats['users'] ?? 0}', Icons.people_rounded),
+              _StatCard(s.navShops, '${_stats['shops'] ?? 0}', Icons.storefront_rounded),
+              _StatCard(s.statMeals, '${_stats['items'] ?? 0}', Icons.fastfood_rounded),
+              _StatCard(s.statRounds, '${_stats['rounds'] ?? 0}', Icons.schedule_rounded),
+              _StatCard(s.navOrdersDdu, '${_stats['orders'] ?? 0}', Icons.receipt_long_rounded),
+            ],
+          ),
+          const SizedBox(height: 24),
+
+          // Database & Orders Maintenance card (Clear Orders button!)
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 640),
+            child: Card(
+              child: Padding(
+                padding: const EdgeInsets.all(20),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Wrap(
+                      spacing: 10,
+                      runSpacing: 8,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      alignment: WrapAlignment.spaceBetween,
                       children: [
-                        const Icon(Icons.save_rounded, size: 19),
-                        const SizedBox(width: 8),
-                        Text(_saving ? s.saving : s.saveSettings),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(
+                              Icons.storage_rounded,
+                              color: AppTheme.primary,
+                            ),
+                            const SizedBox(width: 8),
+                            Text(
+                              s.dbMaintenanceTitle,
+                              style: const TextStyle(
+                                fontSize: 17,
+                                fontWeight: FontWeight.w700,
+                                color: AppTheme.primary,
+                              ),
+                            ),
+                          ],
+                        ),
+                        StatusPill(
+                          label: isPg ? s.dbPersistentBadge : s.dbEphemeralBadge,
+                          fg: isPersistent ? AppTheme.success : AppTheme.warning,
+                          bg: isPersistent ? AppTheme.successBg : AppTheme.warningBg,
+                          icon: isPersistent
+                              ? Icons.cloud_done_rounded
+                              : Icons.info_outline_rounded,
+                        ),
                       ],
                     ),
-                  ),
-                ],
+                    const SizedBox(height: 10),
+                    Text(
+                      s.dbMaintenanceSub,
+                      style: const TextStyle(
+                        fontSize: 13.5,
+                        color: AppTheme.textSecondary,
+                      ),
+                    ),
+                    if (!isPersistent) ...[
+                      const SizedBox(height: 10),
+                      Container(
+                        padding: const EdgeInsets.all(11),
+                        decoration: BoxDecoration(
+                          color: AppTheme.warningBg,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: AppTheme.warning.withValues(alpha: 0.35),
+                          ),
+                        ),
+                        child: Text(
+                          s.dbEphemeralHint,
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            color: AppTheme.warning,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 16),
+                    Wrap(
+                      spacing: 10,
+                      runSpacing: 10,
+                      children: [
+                        OutlinedButton.icon(
+                          onPressed: _clearing
+                              ? null
+                              : () => _clearOrders(scope: 'closed'),
+                          icon: const Icon(Icons.cleaning_services_rounded, size: 18),
+                          label: Text(s.clearClosedOrdersBtn),
+                        ),
+                        FilledButton.icon(
+                          onPressed: _clearing
+                              ? null
+                              : () => _clearOrders(scope: 'all'),
+                          style: FilledButton.styleFrom(
+                            backgroundColor: AppTheme.danger,
+                            foregroundColor: Colors.white,
+                          ),
+                          icon: _clearing
+                              ? const SizedBox(
+                                  width: 16,
+                                  height: 16,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: Colors.white,
+                                  ),
+                                )
+                              : const Icon(Icons.delete_sweep_rounded, size: 19),
+                          label: Text(s.clearAllOrdersBtn),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
-        ),
-      ],
+
+          const SizedBox(height: 20),
+
+          // App Settings card
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 640),
+            child: Card(
+              child: Padding(
+                padding: const EdgeInsets.all(20),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      s.appSettings,
+                      style: const TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w700,
+                        color: AppTheme.primary,
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    TextField(
+                      controller: _appNameCtrl,
+                      decoration: InputDecoration(
+                        labelText: s.appNameField,
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    TextField(
+                      controller: _currencyCtrl,
+                      decoration: InputDecoration(
+                        labelText: s.currencyField,
+                        hintText: 'ل.س / ر.س / ج.م / \$',
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: [
+                        for (final sym in const [
+                          'ل.س ',
+                          'ر.س ',
+                          'ج.م ',
+                          'د.إ ',
+                          '\$',
+                          '€',
+                        ])
+                          ActionChip(
+                            label: Text(sym.trim()),
+                            onPressed: () =>
+                                setState(() => _currencyCtrl.text = sym),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 18),
+                    SsfGoldButton(
+                      onPressed: _saving ? null : _save,
+                      height: 46,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(Icons.save_rounded, size: 19),
+                          const SizedBox(width: 8),
+                          Text(_saving ? s.saving : s.saveSettings),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

@@ -1,5 +1,5 @@
 const express = require('express');
-const { runInTransaction } = require('../db');
+const { nowIso } = require('../db');
 
 function formatRound(row) {
   if (!row) return null;
@@ -32,14 +32,14 @@ function createRoundsRouter(db, io, { authenticate, requireRole }) {
     LEFT JOIN users u ON u.id = r.opened_by
   `;
 
-  router.get('/rounds/active', authenticate, (_req, res) => {
-    const openRound = db
-      .prepare(`${roundSummaryQuery} WHERE r.status = 'open' ORDER BY r.id DESC LIMIT 1`)
-      .get();
+  router.get('/rounds/active', authenticate, async (_req, res) => {
+    const openRound = await db.queryOne(
+      `${roundSummaryQuery} WHERE r.status = 'open' ORDER BY r.id DESC LIMIT 1`
+    );
 
     const latestRound = openRound
       ? openRound
-      : db.prepare(`${roundSummaryQuery} ORDER BY r.id DESC LIMIT 1`).get();
+      : await db.queryOne(`${roundSummaryQuery} ORDER BY r.id DESC LIMIT 1`);
 
     res.json({
       activeRound: formatRound(openRound),
@@ -47,17 +47,14 @@ function createRoundsRouter(db, io, { authenticate, requireRole }) {
     });
   });
 
-  router.get('/rounds', authenticate, (_req, res) => {
-    const rows = db
-      .prepare(`${roundSummaryQuery} ORDER BY r.id DESC LIMIT 50`)
-      .all();
-
+  router.get('/rounds', authenticate, async (_req, res) => {
+    const rows = await db.queryAll(`${roundSummaryQuery} ORDER BY r.id DESC LIMIT 50`);
     res.json({
       rounds: rows.map(formatRound),
     });
   });
 
-  router.post('/rounds', authenticate, requireRole('ddu', 'admin'), (req, res) => {
+  router.post('/rounds', authenticate, requireRole('ddu', 'admin'), async (req, res) => {
     const title = String(req.body?.title || '').trim();
     const notes = String(req.body?.notes || '').trim();
     const closeExisting = Boolean(req.body?.closeExisting);
@@ -66,9 +63,9 @@ function createRoundsRouter(db, io, { authenticate, requireRole }) {
       return res.status(400).json({ error: 'Round title is required' });
     }
 
-    const existingOpen = db
-      .prepare("SELECT id, title FROM ordering_rounds WHERE status = 'open' LIMIT 1")
-      .get();
+    const existingOpen = await db.queryOne(
+      "SELECT id, title FROM ordering_rounds WHERE status = 'open' LIMIT 1"
+    );
 
     if (existingOpen && !closeExisting) {
       return res.status(409).json({
@@ -77,34 +74,33 @@ function createRoundsRouter(db, io, { authenticate, requireRole }) {
       });
     }
 
-    const roundId = runInTransaction(db, () => {
+    const now = nowIso();
+    const roundId = await db.transaction(async (tx) => {
       if (existingOpen && closeExisting) {
-        db.prepare(
+        await tx.execute(
           `UPDATE ordering_rounds
-           SET status = 'closed', closed_at = datetime('now')
-           WHERE status = 'open'`
-        ).run();
+           SET status = 'closed', closed_at = ?
+           WHERE status = 'open'`,
+          [now]
+        );
       }
 
-      const result = db
-        .prepare(
-          `INSERT INTO ordering_rounds (title, status, opened_by, notes)
-           VALUES (?, 'open', ?, ?)`
-        )
-        .run(title, req.user.id, notes);
-
-      return Number(result.lastInsertRowid);
+      return tx.insert(
+        `INSERT INTO ordering_rounds (title, status, opened_by, opened_at, notes)
+         VALUES (?, 'open', ?, ?, ?)`,
+        [title, req.user.id, now, notes]
+      );
     });
 
     const round = formatRound(
-      db.prepare(`${roundSummaryQuery} WHERE r.id = ?`).get(roundId)
+      await db.queryOne(`${roundSummaryQuery} WHERE r.id = ?`, [roundId])
     );
 
     io.emit('round:updated', { round, action: 'opened' });
     res.status(201).json({ round });
   });
 
-  router.patch('/rounds/:id/status', authenticate, requireRole('ddu', 'admin'), (req, res) => {
+  router.patch('/rounds/:id/status', authenticate, requireRole('ddu', 'admin'), async (req, res) => {
     const roundId = Number(req.params.id);
     const status = String(req.body?.status || '').trim();
 
@@ -112,15 +108,16 @@ function createRoundsRouter(db, io, { authenticate, requireRole }) {
       return res.status(400).json({ error: 'Status must be open, closed, or completed' });
     }
 
-    const existing = db.prepare('SELECT * FROM ordering_rounds WHERE id = ?').get(roundId);
+    const existing = await db.queryOne('SELECT * FROM ordering_rounds WHERE id = ?', [roundId]);
     if (!existing) {
       return res.status(404).json({ error: 'Ordering round not found' });
     }
 
     if (status === 'open') {
-      const otherOpen = db
-        .prepare("SELECT id, title FROM ordering_rounds WHERE status = 'open' AND id != ? LIMIT 1")
-        .get(roundId);
+      const otherOpen = await db.queryOne(
+        "SELECT id, title FROM ordering_rounds WHERE status = 'open' AND id != ? LIMIT 1",
+        [roundId]
+      );
       if (otherOpen) {
         return res.status(409).json({
           error: `Close active round "${otherOpen.title}" before reopening this round.`,
@@ -128,30 +125,34 @@ function createRoundsRouter(db, io, { authenticate, requireRole }) {
       }
     }
 
+    const now = nowIso();
     if (status === 'closed') {
-      db.prepare(
+      await db.execute(
         `UPDATE ordering_rounds
-         SET status = 'closed', closed_at = COALESCE(closed_at, datetime('now'))
-         WHERE id = ?`
-      ).run(roundId);
+         SET status = 'closed', closed_at = COALESCE(closed_at, ?)
+         WHERE id = ?`,
+        [now, roundId]
+      );
     } else if (status === 'completed') {
-      db.prepare(
+      await db.execute(
         `UPDATE ordering_rounds
          SET status = 'completed',
-             closed_at = COALESCE(closed_at, datetime('now')),
-             completed_at = datetime('now')
-         WHERE id = ?`
-      ).run(roundId);
+             closed_at = COALESCE(closed_at, ?),
+             completed_at = ?
+         WHERE id = ?`,
+        [now, now, roundId]
+      );
     } else {
-      db.prepare(
+      await db.execute(
         `UPDATE ordering_rounds
          SET status = 'open', closed_at = NULL, completed_at = NULL
-         WHERE id = ?`
-      ).run(roundId);
+         WHERE id = ?`,
+        [roundId]
+      );
     }
 
     const round = formatRound(
-      db.prepare(`${roundSummaryQuery} WHERE r.id = ?`).get(roundId)
+      await db.queryOne(`${roundSummaryQuery} WHERE r.id = ?`, [roundId])
     );
 
     io.emit('round:updated', { round, action: status });

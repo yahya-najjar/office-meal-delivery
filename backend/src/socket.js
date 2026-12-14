@@ -9,7 +9,7 @@ function initSocketServer(httpServer, db) {
     },
   });
 
-  io.use((socket, next) => {
+  io.use(async (socket, next) => {
     const token =
       socket.handshake.auth?.token ||
       (socket.handshake.headers?.authorization || '').replace(/^Bearer\s+/i, '');
@@ -20,14 +20,13 @@ function initSocketServer(httpServer, db) {
 
     try {
       const payload = verifyToken(token);
-      const user = db
-        .prepare(
-          `SELECT id, username, full_name, role, department_id, is_active
-           FROM users WHERE id = ?`
-        )
-        .get(payload.sub);
+      const user = await db.queryOne(
+        `SELECT id, username, full_name, role, department_id, is_active
+         FROM users WHERE id = ?`,
+        [payload.sub]
+      );
 
-      if (!user || !user.is_active) {
+      if (!user || !Number(user.is_active)) {
         return next(new Error('Inactive user'));
       }
 
@@ -39,7 +38,7 @@ function initSocketServer(httpServer, db) {
         departmentId: user.department_id ? Number(user.department_id) : null,
       };
       return next();
-    } catch (err) {
+    } catch (_err) {
       return next(new Error('Invalid token'));
     }
   });

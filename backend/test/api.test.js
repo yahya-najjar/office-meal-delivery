@@ -15,7 +15,7 @@ async function api(baseUrl, path, { method = 'GET', token, body } = {}) {
 }
 
 async function runTests() {
-  const { httpServer, io, db } = createApp({ dbPath: ':memory:' });
+  const { httpServer, io, db } = await createApp({ dbPath: ':memory:' });
   await new Promise((resolve) => httpServer.listen(0, '127.0.0.1', resolve));
   const { port } = httpServer.address();
   const baseUrl = `http://127.0.0.1:${port}`;
@@ -51,6 +51,25 @@ async function runTests() {
 
     const usersList = await api(baseUrl, '/api/admin/users', { token: adminToken });
     assert.equal(usersList.data.users.length, 2);
+
+    // Verify all 10 seeded departments from screenshot exist
+    const deptsList = await api(baseUrl, '/api/admin/departments', { token: adminToken });
+    assert.equal(deptsList.data.departments.length, 10);
+    const deptNames = deptsList.data.departments.map((d) => d.name);
+    for (const expected of [
+      'ادارة',
+      'البرمجة',
+      'امن سيبراني',
+      'ذكاء صنعي',
+      'شبكات',
+      'صيانة',
+      'قسم التوصيل',
+      'مراقبة',
+      'مستودع',
+      'مقسم',
+    ]) {
+      assert.equal(deptNames.includes(expected), true, `Missing seeded department: ${expected}`);
+    }
 
     // 2. Admin creates departments, employees, sets password, creates shops & items
     const engDept = await api(baseUrl, '/api/admin/departments', {
@@ -247,12 +266,29 @@ async function runTests() {
     });
     assert.equal(blockedOrder.status, 400);
 
+    // 9. Admin Clear Orders test (closed rounds first, then all — keeps users/depts/shops/items!)
+    const clearClosed = await api(baseUrl, '/api/admin/orders?scope=closed', {
+      method: 'DELETE',
+      token: adminToken,
+    });
+    assert.equal(clearClosed.status, 200);
+    assert.equal(clearClosed.data.deletedRounds, 1);
+    assert.equal(clearClosed.data.deletedOrders, 2);
+
+    const statsAfterClear = await api(baseUrl, '/api/admin/stats', { token: adminToken });
+    assert.equal(statsAfterClear.data.stats.orders, 0);
+    assert.equal(statsAfterClear.data.stats.rounds, 0);
+    assert.equal(statsAfterClear.data.stats.departments, 12); // 10 seeded + 2 created
+    assert.equal(statsAfterClear.data.stats.users, 4);
+    assert.equal(statsAfterClear.data.stats.shops, 2);
+    assert.equal(statsAfterClear.data.stats.items, 2);
+
     console.log('ALL BACKEND TESTS PASSED SUCCESSFULLY!');
   } finally {
     if (dduSocket) dduSocket.disconnect();
     io.close();
     httpServer.close();
-    db.close();
+    await db.close();
   }
 }
 

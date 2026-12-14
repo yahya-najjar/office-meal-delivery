@@ -5,11 +5,11 @@ const { getSettings } = require('../db');
 function createAuthRouter(db, { authenticate }) {
   const router = express.Router();
 
-  router.get('/settings', (_req, res) => {
-    res.json({ settings: getSettings(db) });
+  router.get('/settings', async (_req, res) => {
+    res.json({ settings: await getSettings(db) });
   });
 
-  router.post('/auth/login', (req, res) => {
+  router.post('/auth/login', async (req, res) => {
     const username = String(req.body?.username || '').trim();
     const password = String(req.body?.password || '');
 
@@ -17,21 +17,20 @@ function createAuthRouter(db, { authenticate }) {
       return res.status(400).json({ error: 'Username and password are required' });
     }
 
-    const row = db
-      .prepare(
-        `SELECT u.id, u.username, u.full_name, u.password_hash, u.role, u.department_id, u.is_active,
-                d.name AS department_name
-         FROM users u
-         LEFT JOIN departments d ON d.id = u.department_id
-         WHERE LOWER(u.username) = LOWER(?)`
-      )
-      .get(username);
+    const row = await db.queryOne(
+      `SELECT u.id, u.username, u.full_name, u.password_hash, u.role, u.department_id, u.is_active,
+              d.name AS department_name
+       FROM users u
+       LEFT JOIN departments d ON d.id = u.department_id
+       WHERE LOWER(u.username) = LOWER(?)`,
+      [username]
+    );
 
     if (!row || !verifyPassword(password, row.password_hash)) {
       return res.status(401).json({ error: 'Invalid username or password' });
     }
 
-    if (!row.is_active) {
+    if (!Number(row.is_active)) {
       return res.status(403).json({ error: 'Your account has been deactivated. Contact admin.' });
     }
 
@@ -48,14 +47,14 @@ function createAuthRouter(db, { authenticate }) {
     return res.json({
       token,
       user,
-      settings: getSettings(db),
+      settings: await getSettings(db),
     });
   });
 
-  router.get('/auth/me', authenticate, (req, res) => {
+  router.get('/auth/me', authenticate, async (req, res) => {
     res.json({
       user: req.user,
-      settings: getSettings(db),
+      settings: await getSettings(db),
     });
   });
 

@@ -315,6 +315,33 @@ class AppStrings {
   String get saveSettings => pick('حفظ الإعدادات', 'Save Settings');
   String get saving => pick('جارٍ الحفظ...', 'Saving...');
   String get settingsSaved => pick('تم حفظ الإعدادات بنجاح', 'Settings updated successfully');
+
+  // Database maintenance & Clear Orders
+  String get dbMaintenanceTitle => pick('إدارة قاعدة البيانات والطلبات', 'Database & Orders Maintenance');
+  String get dbMaintenanceSub => pick(
+        'تفريغ سجل الطلبات والجولات القديمة لتفادي امتلاء قاعدة البيانات (مع الإبقاء على الأقسام والمستخدمين والمتاجر والوجبات).',
+        'Clear old orders and rounds to avoid database storage limits (departments, users, shops, and meals are preserved).',
+      );
+  String get dbPersistentBadge => pick('PostgreSQL • دائمة', 'PostgreSQL • Persistent');
+  String get dbEphemeralBadge => pick('SQLite • مؤقتة على السحابة', 'SQLite • Ephemeral on Cloud');
+  String get dbEphemeralHint => pick(
+        'للحفاظ على البيانات دائماً بعد كل تحديث على Render، أضف متغير DATABASE_URL لقاعدة PostgreSQL مجانية (مثل Neon).',
+        'To keep data permanently across Render redeploys, set a free PostgreSQL DATABASE_URL (e.g. Neon) in Render Environment Variables.',
+      );
+  String get clearClosedOrdersBtn => pick('مسح الجولات المنتهية فقط', 'Clear Closed Rounds Only');
+  String get clearAllOrdersBtn => pick('مسح جميع الطلبات', 'Clear All Orders');
+  String get clearOrdersConfirmTitle => pick('تأكيد مسح الطلبات', 'Confirm Clear Orders');
+  String get clearClosedOrdersConfirm => pick(
+        'سيتم حذف الجولات المغلقة والمكتملة وطلباتها فقط. ستبقى الجولة المفتوحة الحالية، ولن يتم مسح الأقسام أو المستخدمين أو المتاجر أو الوجبات.',
+        'Delete all closed and completed rounds and their orders? Any open round, departments, users, shops, and meals will stay intact.',
+      );
+  String get clearAllOrdersConfirm => pick(
+        'هل أنت متأكد من مسح جميع الطلبات والجولات والإشعارات؟ لن يتم مسح الأقسام أو المستخدمين أو المتاجر أو الوجبات.',
+        'Permanently delete ALL rounds, orders, and notifications? Departments, users, shops, and meals will NOT be deleted.',
+      );
+  String ordersClearedResult(int orders, int rounds) => isAr
+      ? 'تم مسح $orders طلب و$rounds جولة بنجاح'
+      : 'Cleared $orders order(s) across $rounds round(s)';
 }
 
 extension LocalizationContext on BuildContext {

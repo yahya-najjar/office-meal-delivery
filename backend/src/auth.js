@@ -37,7 +37,7 @@ function verifyToken(token) {
 }
 
 function createAuthMiddleware(db) {
-  function authenticate(req, res, next) {
+  async function authenticate(req, res, next) {
     const authHeader = req.headers.authorization || '';
     const token = authHeader.startsWith('Bearer ')
       ? authHeader.slice(7).trim()
@@ -49,17 +49,16 @@ function createAuthMiddleware(db) {
 
     try {
       const payload = verifyToken(token);
-      const user = db
-        .prepare(
-          `SELECT u.id, u.username, u.full_name, u.role, u.department_id, u.is_active,
-                  d.name AS department_name
-           FROM users u
-           LEFT JOIN departments d ON d.id = u.department_id
-           WHERE u.id = ?`
-        )
-        .get(payload.sub);
+      const user = await db.queryOne(
+        `SELECT u.id, u.username, u.full_name, u.role, u.department_id, u.is_active,
+                d.name AS department_name
+         FROM users u
+         LEFT JOIN departments d ON d.id = u.department_id
+         WHERE u.id = ?`,
+        [payload.sub]
+      );
 
-      if (!user || !user.is_active) {
+      if (!user || !Number(user.is_active)) {
         return res.status(401).json({ error: 'User account is inactive or not found' });
       }
 
@@ -72,7 +71,7 @@ function createAuthMiddleware(db) {
         departmentName: user.department_name || null,
       };
       return next();
-    } catch (err) {
+    } catch (_err) {
       return res.status(401).json({ error: 'Invalid or expired token' });
     }
   }

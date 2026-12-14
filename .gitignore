@@ -4,4 +4,7 @@ backend/data/*.db-shm
 backend/data/*.db-wal
 backend/.env
 dist/
+*.jks
+*.keystore
+flutter_app/android/key.properties
 .DS_Store

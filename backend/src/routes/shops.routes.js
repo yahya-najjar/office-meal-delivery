@@ -3,37 +3,34 @@ const express = require('express');
 function createShopsRouter(db, { authenticate }) {
   const router = express.Router();
 
-  router.get('/shops', authenticate, (req, res) => {
+  router.get('/shops', authenticate, async (req, res) => {
     const includeItems = req.query.includeItems !== 'false';
-    const shops = db
-      .prepare(
-        `SELECT s.id, s.name, s.description, s.category, s.phone, s.icon, s.is_active,
-                (SELECT COUNT(*) FROM items i WHERE i.shop_id = s.id AND i.is_available = 1) AS item_count
-         FROM shops s
-         WHERE s.is_active = 1
-         ORDER BY s.name ASC`
-      )
-      .all()
-      .map((s) => ({
-        id: Number(s.id),
-        name: s.name,
-        description: s.description,
-        category: s.category,
-        phone: s.phone,
-        icon: s.icon,
-        isActive: Boolean(s.is_active),
-        itemCount: Number(s.item_count),
-      }));
+    const shopRows = await db.queryAll(
+      `SELECT s.id, s.name, s.description, s.category, s.phone, s.icon, s.is_active,
+              (SELECT COUNT(*) FROM items i WHERE i.shop_id = s.id AND i.is_available = 1) AS item_count
+       FROM shops s
+       WHERE s.is_active = 1
+       ORDER BY s.name ASC`
+    );
+
+    const shops = shopRows.map((s) => ({
+      id: Number(s.id),
+      name: s.name,
+      description: s.description,
+      category: s.category,
+      phone: s.phone,
+      icon: s.icon,
+      isActive: Boolean(Number(s.is_active)),
+      itemCount: Number(s.item_count),
+    }));
 
     if (includeItems) {
-      const items = db
-        .prepare(
-          `SELECT id, shop_id, name, description, price, category, is_available
-           FROM items
-           WHERE is_available = 1
-           ORDER BY category ASC, name ASC`
-        )
-        .all();
+      const items = await db.queryAll(
+        `SELECT id, shop_id, name, description, price, category, is_available
+         FROM items
+         WHERE is_available = 1
+         ORDER BY category ASC, name ASC`
+      );
 
       const byShop = new Map();
       for (const item of items) {
@@ -46,7 +43,7 @@ function createShopsRouter(db, { authenticate }) {
           description: item.description,
           price: Number(item.price),
           category: item.category,
-          isAvailable: Boolean(item.is_available),
+          isAvailable: Boolean(Number(item.is_available)),
         });
       }
 
@@ -58,36 +55,25 @@ function createShopsRouter(db, { authenticate }) {
     res.json({ shops });
   });
 
-  router.get('/shops/:id/items', authenticate, (req, res) => {
+  router.get('/shops/:id/items', authenticate, async (req, res) => {
     const shopId = Number(req.params.id);
-    const shop = db
-      .prepare(
-        `SELECT id, name, description, category, phone, icon, is_active
-         FROM shops WHERE id = ? AND is_active = 1`
-      )
-      .get(shopId);
+    const shop = await db.queryOne(
+      `SELECT id, name, description, category, phone, icon, is_active
+       FROM shops WHERE id = ? AND is_active = 1`,
+      [shopId]
+    );
 
     if (!shop) {
       return res.status(404).json({ error: 'Shop not found' });
     }
 
-    const items = db
-      .prepare(
-        `SELECT id, shop_id, name, description, price, category, is_available
-         FROM items
-         WHERE shop_id = ? AND is_available = 1
-         ORDER BY category ASC, name ASC`
-      )
-      .all(shopId)
-      .map((item) => ({
-        id: Number(item.id),
-        shopId: Number(item.shop_id),
-        name: item.name,
-        description: item.description,
-        price: Number(item.price),
-        category: item.category,
-        isAvailable: Boolean(item.is_available),
-      }));
+    const itemRows = await db.queryAll(
+      `SELECT id, shop_id, name, description, price, category, is_available
+       FROM items
+       WHERE shop_id = ? AND is_available = 1
+       ORDER BY category ASC, name ASC`,
+      [shopId]
+    );
 
     res.json({
       shop: {
@@ -97,9 +83,17 @@ function createShopsRouter(db, { authenticate }) {
         category: shop.category,
         phone: shop.phone,
         icon: shop.icon,
-        isActive: Boolean(shop.is_active),
+        isActive: Boolean(Number(shop.is_active)),
       },
-      items,
+      items: itemRows.map((item) => ({
+        id: Number(item.id),
+        shopId: Number(item.shop_id),
+        name: item.name,
+        description: item.description,
+        price: Number(item.price),
+        category: item.category,
+        isAvailable: Boolean(Number(item.is_available)),
+      })),
     });
   });
 
