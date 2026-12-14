@@ -15,7 +15,16 @@ class AppSettings {
     );
   }
 
-  String formatPrice(num amount) => '$currency${amount.toStringAsFixed(2)}';
+  String formatPrice(num amount) {
+    final numStr = (amount % 1 == 0)
+        ? amount.toInt().toString()
+        : amount.toStringAsFixed(2);
+    final trimmed = currency.trim();
+    if (trimmed == '\$' || trimmed == '€' || trimmed == '£') {
+      return '$trimmed$numStr';
+    }
+    return '$numStr $trimmed';
+  }
 }
 
 class AppUser {
@@ -86,6 +95,7 @@ class MealItem {
   final String name;
   final String description;
   final double price;
+  final bool isCustomPrice;
   final String category;
   final bool isAvailable;
 
@@ -96,6 +106,7 @@ class MealItem {
     required this.name,
     this.description = '',
     required this.price,
+    this.isCustomPrice = false,
     this.category = 'Main',
     this.isAvailable = true,
   });
@@ -110,6 +121,7 @@ class MealItem {
       name: (json['name'] ?? '').toString(),
       description: (json['description'] ?? '').toString(),
       price: (json['price'] as num?)?.toDouble() ?? 0.0,
+      isCustomPrice: json['isCustomPrice'] ?? false,
       category: (json['category'] ?? 'Main').toString(),
       isAvailable: json['isAvailable'] ?? true,
     );

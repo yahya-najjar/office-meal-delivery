@@ -45,6 +45,24 @@ void main() {
     cart.decrement(pie.id);
     expect(cart.quantityOf(pie.id), 0);
     expect(cart.entries.length, 1);
+
+    // Custom-price item variants stay separate in cart & payload
+    const foul = MealItem(
+      id: 99,
+      shopId: 2,
+      shopName: 'ديبو',
+      name: 'فول بلبن',
+      price: 0,
+      isCustomPrice: true,
+    );
+    cart.addCustomPriceItem(foul, shopName: 'ديبو', customPrice: 50, quantity: 2);
+    cart.addCustomPriceItem(foul, shopName: 'ديبو', customPrice: 100, quantity: 1);
+    expect(cart.quantityOf(foul.id), 3);
+    expect(cart.entriesForItem(foul.id).length, 2);
+    expect(cart.totalAmount, 4.0 + 100.0 + 100.0);
+    final payload = cart.toOrderItemsPayload();
+    expect(payload.any((e) => e['itemId'] == 99 && e['customPrice'] == 50.0), true);
+    expect(payload.any((e) => e['itemId'] == 99 && e['customPrice'] == 100.0), true);
   });
 
   testWidgets('QuantityStepper defaults to Arabic and increments/decrements',

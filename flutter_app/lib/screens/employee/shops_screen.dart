@@ -6,6 +6,7 @@ import '../../models/models.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/cart_provider.dart';
 import '../../providers/ordering_provider.dart';
+import '../../widgets/custom_price_dialog.dart';
 import '../../widgets/quantity_stepper.dart';
 import 'shop_menu_screen.dart';
 
@@ -160,7 +161,9 @@ class _ShopsScreenState extends State<ShopsScreen> {
                                     ),
                                     const SizedBox(height: 2),
                                     Text(
-                                      '${entry.shop.name} • ${settings.formatPrice(entry.item.price)}',
+                                      entry.item.isCustomPrice
+                                          ? '${entry.shop.name} • ${s.customPriceBadge}'
+                                          : '${entry.shop.name} • ${settings.formatPrice(entry.item.price)}',
                                       style: const TextStyle(
                                         fontSize: 13,
                                         color: AppTheme.textSecondary,
@@ -169,15 +172,52 @@ class _ShopsScreenState extends State<ShopsScreen> {
                                   ],
                                 ),
                               ),
-                              QuantityStepper(
-                                count: count,
-                                enabled: canOrder,
-                                onIncrement: () => cart.increment(
-                                  entry.item,
-                                  shopName: entry.shop.name,
+                              if (entry.item.isCustomPrice)
+                                SizedBox(
+                                  height: 36,
+                                  child: FilledButton.icon(
+                                    onPressed: canOrder
+                                        ? () async {
+                                            final res =
+                                                await showCustomPriceDialog(
+                                              context,
+                                              item: entry.item,
+                                              shopName: entry.shop.name,
+                                            );
+                                            if (res != null) {
+                                              cart.addCustomPriceItem(
+                                                entry.item,
+                                                shopName: entry.shop.name,
+                                                customPrice: res.customPrice,
+                                                quantity: res.quantity,
+                                              );
+                                            }
+                                          }
+                                        : null,
+                                    icon: const Icon(Icons.add_rounded, size: 18),
+                                    label: Text(
+                                      count > 0
+                                          ? '${s.setPriceAction} ($count)'
+                                          : s.setPriceAction,
+                                    ),
+                                    style: FilledButton.styleFrom(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 12,
+                                      ),
+                                    ),
+                                  ),
+                                )
+                              else
+                                QuantityStepper(
+                                  count: count,
+                                  enabled: canOrder,
+                                  onIncrement: () => cart.increment(
+                                    entry.item,
+                                    shopName: entry.shop.name,
+                                  ),
+                                  onDecrement: () =>
+                                      cart.decrement(entry.item.id),
                                 ),
-                                onDecrement: () => cart.decrement(entry.item.id),
-                              ),
                             ],
                           ),
                         ),
@@ -337,10 +377,12 @@ class _ShopCard extends StatelessWidget {
                           color: AppTheme.gold.withValues(alpha: 0.45),
                         ),
                       ),
-                      child: Icon(
-                        AppTheme.shopIcon(shop.icon),
-                        color: AppTheme.goldPale,
-                        size: 24,
+                      child: Center(
+                        child: AppTheme.buildShopIcon(
+                          shop.icon,
+                          color: AppTheme.goldPale,
+                          size: 24,
+                        ),
                       ),
                     ),
                     const SizedBox(width: 12),

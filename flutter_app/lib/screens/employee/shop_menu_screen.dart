@@ -6,8 +6,10 @@ import '../../models/models.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/cart_provider.dart';
 import '../../providers/ordering_provider.dart';
+import '../../widgets/custom_price_dialog.dart';
 import '../../widgets/quantity_stepper.dart';
 import '../../widgets/ssf_chrome.dart';
+import '../../widgets/status_badges.dart';
 
 class ShopMenuScreen extends StatelessWidget {
   final ShopModel shop;
@@ -107,10 +109,12 @@ class ShopMenuScreen extends StatelessWidget {
                           gradient: AppTheme.goldGradient,
                           borderRadius: BorderRadius.circular(14),
                         ),
-                        child: Icon(
-                          AppTheme.shopIcon(latestShop.icon),
-                          color: AppTheme.primaryDark,
-                          size: 28,
+                        child: Center(
+                          child: AppTheme.buildShopIcon(
+                            latestShop.icon,
+                            color: AppTheme.primaryDark,
+                            size: 28,
+                          ),
                         ),
                       ),
                       const SizedBox(width: 14),
@@ -201,6 +205,9 @@ class ShopMenuScreen extends StatelessWidget {
                           ),
                           ...group.value.map((item) {
                             final qty = cart.quantityOf(item.id);
+                            final customEntries = item.isCustomPrice
+                                ? cart.entriesForItem(item.id)
+                                : const <CartEntry>[];
                             return Padding(
                               padding: const EdgeInsets.only(bottom: 10),
                               child: Card(
@@ -232,28 +239,99 @@ class ShopMenuScreen extends StatelessWidget {
                                               ),
                                             ],
                                             const SizedBox(height: 6),
-                                            Text(
-                                              settings.formatPrice(item.price),
-                                              style: const TextStyle(
-                                                fontSize: 15,
-                                                fontWeight: FontWeight.w700,
-                                                color: AppTheme.goldDark,
+                                            if (item.isCustomPrice)
+                                              Wrap(
+                                                spacing: 6,
+                                                runSpacing: 6,
+                                                children: [
+                                                  StatusPill(
+                                                    label: s.customPriceBadge,
+                                                    fg: AppTheme.goldDark,
+                                                    bg: AppTheme.goldSoft,
+                                                    borderColor: AppTheme.gold
+                                                        .withValues(alpha: 0.45),
+                                                  ),
+                                                  ...customEntries.map(
+                                                    (e) => StatusPill(
+                                                      label:
+                                                          '${e.quantity}× (${settings.formatPrice(e.effectiveUnitPrice)})',
+                                                      fg: AppTheme.primary,
+                                                      bg: AppTheme.mintLight,
+                                                    ),
+                                                  ),
+                                                ],
+                                              )
+                                            else
+                                              Text(
+                                                settings.formatPrice(item.price),
+                                                style: const TextStyle(
+                                                  fontSize: 15,
+                                                  fontWeight: FontWeight.w700,
+                                                  color: AppTheme.goldDark,
+                                                ),
                                               ),
-                                            ),
                                           ],
                                         ),
                                       ),
                                       const SizedBox(width: 12),
-                                      QuantityStepper(
-                                        count: qty,
-                                        enabled: canOrder,
-                                        onIncrement: () => cart.increment(
-                                          item,
-                                          shopName: latestShop.name,
+                                      if (item.isCustomPrice)
+                                        SizedBox(
+                                          height: 36,
+                                          child: FilledButton.icon(
+                                            onPressed: canOrder
+                                                ? () async {
+                                                    final res =
+                                                        await showCustomPriceDialog(
+                                                      context,
+                                                      item: item,
+                                                      shopName: latestShop.name,
+                                                    );
+                                                    if (res != null) {
+                                                      cart.addCustomPriceItem(
+                                                        item,
+                                                        shopName: latestShop.name,
+                                                        customPrice:
+                                                            res.customPrice,
+                                                        quantity: res.quantity,
+                                                      );
+                                                    }
+                                                  }
+                                                : null,
+                                            icon: const Icon(
+                                              Icons.add_rounded,
+                                              size: 18,
+                                            ),
+                                            label: Text(s.setPriceAction),
+                                            style: FilledButton.styleFrom(
+                                              backgroundColor: AppTheme.primary,
+                                              foregroundColor: Colors.white,
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                horizontal: 12,
+                                              ),
+                                              textStyle: const TextStyle(
+                                                fontFamily: AppTheme.fontFamily,
+                                                fontSize: 13,
+                                                fontWeight: FontWeight.w700,
+                                              ),
+                                              shape: RoundedRectangleBorder(
+                                                borderRadius:
+                                                    BorderRadius.circular(10),
+                                              ),
+                                            ),
+                                          ),
+                                        )
+                                      else
+                                        QuantityStepper(
+                                          count: qty,
+                                          enabled: canOrder,
+                                          onIncrement: () => cart.increment(
+                                            item,
+                                            shopName: latestShop.name,
+                                          ),
+                                          onDecrement: () =>
+                                              cart.decrement(item.id),
                                         ),
-                                        onDecrement: () =>
-                                            cart.decrement(item.id),
-                                      ),
                                     ],
                                   ),
                                 ),

@@ -126,10 +126,12 @@ class _ItemsSummaryTabState extends State<ItemsSummaryTab> {
                                 gradient: AppTheme.goldGradient,
                                 borderRadius: BorderRadius.circular(11),
                               ),
-                              child: Icon(
-                                AppTheme.shopIcon(shopGroup.shopIcon),
-                                color: AppTheme.primaryDark,
-                                size: 22,
+                              child: Center(
+                                child: AppTheme.buildShopIcon(
+                                  shopGroup.shopIcon,
+                                  color: AppTheme.primaryDark,
+                                  size: 22,
+                                ),
                               ),
                             ),
                             const SizedBox(width: 12),

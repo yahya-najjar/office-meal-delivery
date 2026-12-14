@@ -73,11 +73,19 @@ function createOrdersRouter(db, io, { authenticate }) {
       });
     }
 
+    const settings = await getSettings(db);
+    const formatAmount = (val) => (Number.isInteger(val) ? String(val) : val.toFixed(2));
+
     const mergedMap = new Map();
     for (const entry of rawItems) {
       const itemId = Number(entry?.itemId);
       const quantity = Number(entry?.quantity);
       const itemNotes = String(entry?.notes || '').trim();
+      const rawCustom = entry?.customPrice;
+      const customPrice =
+        rawCustom !== undefined && rawCustom !== null && rawCustom !== ''
+          ? Math.round(Number(rawCustom) * 100) / 100
+          : null;
 
       if (!Number.isInteger(itemId) || itemId <= 0) {
         return res.status(400).json({ error: 'Invalid item ID in order' });
@@ -85,22 +93,27 @@ function createOrdersRouter(db, io, { authenticate }) {
       if (!Number.isInteger(quantity) || quantity <= 0 || quantity > 999) {
         return res.status(400).json({ error: 'Item quantity must be between 1 and 999' });
       }
+      if (customPrice !== null && (Number.isNaN(customPrice) || customPrice <= 0)) {
+        return res.status(400).json({ error: 'Custom price must be greater than 0' });
+      }
 
-      if (mergedMap.has(itemId)) {
-        const prev = mergedMap.get(itemId);
+      const mergeKey = `${itemId}::${customPrice ?? ''}`;
+      if (mergedMap.has(mergeKey)) {
+        const prev = mergedMap.get(mergeKey);
         prev.quantity += quantity;
         if (itemNotes) {
           prev.notes = prev.notes ? `${prev.notes}; ${itemNotes}` : itemNotes;
         }
       } else {
-        mergedMap.set(itemId, { itemId, quantity, notes: itemNotes });
+        mergedMap.set(mergeKey, { itemId, quantity, customPrice, notes: itemNotes });
       }
     }
 
     const validatedLines = [];
     for (const entry of mergedMap.values()) {
       const item = await db.queryOne(
-        `SELECT i.id, i.name, i.price, i.is_available, s.id AS shop_id, s.name AS shop_name, s.is_active AS shop_active
+        `SELECT i.id, i.name, i.price, i.is_custom_price, i.is_available,
+                s.id AS shop_id, s.name AS shop_name, s.is_active AS shop_active
          FROM items i
          JOIN shops s ON s.id = i.shop_id
          WHERE i.id = ?`,
@@ -113,13 +126,23 @@ function createOrdersRouter(db, io, { authenticate }) {
         });
       }
 
-      const unitPrice = Number(item.price);
+      const isCustom = Boolean(Number(item.is_custom_price));
+      if (isCustom && (entry.customPrice === null || entry.customPrice <= 0)) {
+        return res.status(400).json({
+          error: `Please specify a valid amount for "${item.name}"`,
+        });
+      }
+
+      const unitPrice = isCustom ? entry.customPrice : Number(item.price);
+      const itemNameSnapshot = isCustom
+        ? `${item.name} (${formatAmount(unitPrice)} ${settings.currency.trim()})`
+        : item.name;
       const lineTotal = Math.round(unitPrice * entry.quantity * 100) / 100;
       validatedLines.push({
         shopId: Number(item.shop_id),
         shopName: item.shop_name,
         itemId: Number(item.id),
-        itemName: item.name,
+        itemName: itemNameSnapshot,
         unitPrice,
         quantity: entry.quantity,
         lineTotal,
@@ -131,7 +154,6 @@ function createOrdersRouter(db, io, { authenticate }) {
       Math.round(validatedLines.reduce((sum, l) => sum + l.lineTotal, 0) * 100) / 100;
     const totalCount = validatedLines.reduce((sum, l) => sum + l.quantity, 0);
     const deptName = req.user.departmentName || 'General';
-    const settings = await getSettings(db);
     const now = nowIso();
 
     const { orderId, notification } = await db.transaction(async (tx) => {

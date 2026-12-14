@@ -342,6 +342,22 @@ class AppStrings {
   String ordersClearedResult(int orders, int rounds) => isAr
       ? 'تم مسح $orders طلب و$rounds جولة بنجاح'
       : 'Cleared $orders order(s) across $rounds round(s)';
+
+  // Custom-price items
+  String get customPriceBadge => pick('سعر حسب الطلب', 'Custom price');
+  String get setPriceAction => pick('تحديد السعر', 'Set Price');
+  String get customPricePrompt => pick(
+        'اختر أو أدخل المبلغ الذي تريد الطلب به:',
+        'Choose or enter the amount you want to order:',
+      );
+  String get customAmountField => pick('المبلغ المطلوب', 'Amount');
+  String get enterValidAmount => pick('أدخل مبلغاً صحيحاً أكبر من 0', 'Enter a valid amount greater than 0');
+  String get quantityLabel => pick('الكمية', 'Quantity');
+  String get addToCart => pick('إضافة للسلة', 'Add to Cart');
+  String get customPriceAdminToggle => pick(
+        'سعر مفتوح عند الطلب (يحدده المستخدم)',
+        'Open price (user sets price when ordering)',
+      );
 }
 
 extension LocalizationContext on BuildContext {

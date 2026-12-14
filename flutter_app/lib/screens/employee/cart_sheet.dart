@@ -236,14 +236,16 @@ class _CartSheetState extends State<CartSheet> {
                                               CrossAxisAlignment.start,
                                           children: [
                                             Text(
-                                              entry.item.name,
+                                              entry.customPrice != null
+                                                  ? '${entry.item.name} (${settings.formatPrice(entry.effectiveUnitPrice)})'
+                                                  : entry.item.name,
                                               style: const TextStyle(
                                                 fontWeight: FontWeight.w700,
                                                 fontSize: 14.5,
                                               ),
                                             ),
                                             Text(
-                                              '${settings.formatPrice(entry.item.price)} ${s.eachLabel} • ${settings.formatPrice(entry.lineTotal)}',
+                                              '${settings.formatPrice(entry.effectiveUnitPrice)} ${s.eachLabel} • ${settings.formatPrice(entry.lineTotal)}',
                                               style: const TextStyle(
                                                 fontSize: 12.5,
                                                 color: AppTheme.textSecondary,
@@ -254,12 +256,10 @@ class _CartSheetState extends State<CartSheet> {
                                       ),
                                       QuantityStepper(
                                         count: entry.quantity,
-                                        onIncrement: () => cart.increment(
-                                          entry.item,
-                                          shopName: entry.shopName,
-                                        ),
+                                        onIncrement: () =>
+                                            cart.incrementByKey(entry.cartKey),
                                         onDecrement: () =>
-                                            cart.decrement(entry.item.id),
+                                            cart.decrementByKey(entry.cartKey),
                                       ),
                                     ],
                                   ),

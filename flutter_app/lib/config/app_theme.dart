@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import '../widgets/shop_icon_widget.dart';
 
 /// Exact SSF Sovereign Emerald & Royal Gold design system
 /// ported from the Holding Complaints portal (docs/design.md & theme-v2.css).
@@ -301,6 +302,17 @@ class AppTheme {
         ),
       ),
     );
+  }
+
+  static Widget buildShopIcon(
+    String iconKey, {
+    required Color color,
+    double size = 24,
+  }) {
+    if (iconKey == 'falafel_wrap') {
+      return FalafelWrapIcon(color: color, size: size);
+    }
+    return Icon(shopIcon(iconKey), color: color, size: size);
   }
 
   static IconData shopIcon(String iconKey) {

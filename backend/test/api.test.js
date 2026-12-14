@@ -72,6 +72,16 @@ async function runTests() {
       assert.equal(deptNames.includes(expected), true, `Missing seeded department: ${expected}`);
     }
 
+    // Verify both seeded shops & items exist
+    const seededShopsRes = await api(baseUrl, '/api/admin/shops', { token: adminToken });
+    assert.equal(seededShopsRes.data.shops.length, 2);
+    const moajShop = seededShopsRes.data.shops.find((s) => s.name === 'معجنات ع ذوقك');
+    const deboShop = seededShopsRes.data.shops.find((s) => s.name === 'ديبو');
+    assert.ok(moajShop && moajShop.icon === 'local_pizza' && moajShop.items.length === 8);
+    assert.ok(deboShop && deboShop.icon === 'falafel_wrap' && deboShop.items.length === 13);
+    const foulLabn = deboShop.items.find((i) => i.name === 'فول بلبن');
+    assert.equal(foulLabn.isCustomPrice, true);
+
     // 2. Admin creates departments, employees, sets password, creates shops & items
     const engDept = await api(baseUrl, '/api/admin/departments', {
       method: 'POST',
@@ -210,7 +220,15 @@ async function runTests() {
       dduSocket.on('connect_error', reject);
     });
 
-    // 4. Ahmed places an order (5 Cheese Pie, 7 Potato Sandwich)
+    // 4. Ahmed places an order (5 Cheese Pie, 7 Potato Sandwich, 1x فول بلبن at 50)
+    // Verify custom-price item without customPrice is rejected
+    const missingPriceRes = await api(baseUrl, '/api/orders', {
+      method: 'POST',
+      token: ahmedToken,
+      body: { items: [{ itemId: foulLabn.id, quantity: 1 }] },
+    });
+    assert.equal(missingPriceRes.status, 400);
+
     const ahmedOrder = await api(baseUrl, '/api/orders', {
       method: 'POST',
       token: ahmedToken,
@@ -218,12 +236,13 @@ async function runTests() {
         items: [
           { itemId: cheesePie.id, quantity: 5 },
           { itemId: potatoSandwich.id, quantity: 7 },
+          { itemId: foulLabn.id, quantity: 1, customPrice: 50 },
         ],
       },
     });
     assert.equal(ahmedOrder.status, 201);
 
-    // 5. Layla places an order (6 Cheese Pie, 17 Potato Sandwich) & DDU receives real-time alert
+    // 5. Layla places an order (6 Cheese Pie, 17 Potato Sandwich, 1x فول بلبن at 50 + 1x at 100)
     const newOrderPromise = new Promise((resolve) => {
       dduSocket.once('order:new', resolve);
     });
@@ -235,6 +254,8 @@ async function runTests() {
         items: [
           { itemId: cheesePie.id, quantity: 6 },
           { itemId: potatoSandwich.id, quantity: 17 },
+          { itemId: foulLabn.id, quantity: 1, customPrice: 50 },
+          { itemId: foulLabn.id, quantity: 1, customPrice: 100 },
         ],
       },
     });
@@ -244,15 +265,19 @@ async function runTests() {
     assert.equal(socketEvent.order.id, laylaOrder.data.order.id);
     assert.match(socketEvent.notification.title, /Layla Nabil/);
 
-    // 6. Verify DDU aggregated items across ALL departments (11 Cheese Pie, 24 Potato Sandwich)
+    // 6. Verify DDU aggregated items across ALL departments (11 Cheese Pie, 24 Potato Sandwich, 2x فول بلبن (50 ل.س), 1x فول بلبن (100 ل.س))
     const overview = await api(baseUrl, `/api/ddu/rounds/${roundId}/overview`, {
       token: dduToken,
     });
     assert.equal(overview.status, 200);
     const aggCheese = overview.data.itemsSummary.allItems.find((i) => i.itemName === 'Cheese Pie');
     const aggPotato = overview.data.itemsSummary.allItems.find((i) => i.itemName === 'Potato Sandwich');
+    const aggFoul50 = overview.data.itemsSummary.allItems.find((i) => i.itemName === 'فول بلبن (50 ل.س)');
+    const aggFoul100 = overview.data.itemsSummary.allItems.find((i) => i.itemName === 'فول بلبن (100 ل.س)');
     assert.equal(aggCheese.totalQuantity, 11);
     assert.equal(aggPotato.totalQuantity, 24);
+    assert.equal(aggFoul50.totalQuantity, 2);
+    assert.equal(aggFoul100.totalQuantity, 1);
 
     // 7. Verify Department Payment Status (not_full_paid -> full_paid)
     const qaDeptSummary = overview.data.departments.find((d) => d.departmentName === 'QA Team');
@@ -303,8 +328,8 @@ async function runTests() {
     assert.equal(statsAfterClear.data.stats.rounds, 0);
     assert.equal(statsAfterClear.data.stats.departments, 12); // 10 seeded + 2 created
     assert.equal(statsAfterClear.data.stats.users, 4);
-    assert.equal(statsAfterClear.data.stats.shops, 2);
-    assert.equal(statsAfterClear.data.stats.items, 2);
+    assert.equal(statsAfterClear.data.stats.shops, 4); // 2 seeded + 2 created
+    assert.equal(statsAfterClear.data.stats.items, 23); // 21 seeded + 2 created
 
     console.log('ALL BACKEND TESTS PASSED SUCCESSFULLY!');
   } finally {

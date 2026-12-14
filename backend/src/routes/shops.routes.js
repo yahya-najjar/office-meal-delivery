@@ -26,7 +26,7 @@ function createShopsRouter(db, { authenticate }) {
 
     if (includeItems) {
       const items = await db.queryAll(
-        `SELECT id, shop_id, name, description, price, category, is_available
+        `SELECT id, shop_id, name, description, price, is_custom_price, category, is_available
          FROM items
          WHERE is_available = 1
          ORDER BY category ASC, name ASC`
@@ -42,6 +42,7 @@ function createShopsRouter(db, { authenticate }) {
           name: item.name,
           description: item.description,
           price: Number(item.price),
+          isCustomPrice: Boolean(Number(item.is_custom_price)),
           category: item.category,
           isAvailable: Boolean(Number(item.is_available)),
         });
@@ -68,7 +69,7 @@ function createShopsRouter(db, { authenticate }) {
     }
 
     const itemRows = await db.queryAll(
-      `SELECT id, shop_id, name, description, price, category, is_available
+      `SELECT id, shop_id, name, description, price, is_custom_price, category, is_available
        FROM items
        WHERE shop_id = ? AND is_available = 1
        ORDER BY category ASC, name ASC`,
@@ -91,6 +92,7 @@ function createShopsRouter(db, { authenticate }) {
         name: item.name,
         description: item.description,
         price: Number(item.price),
+        isCustomPrice: Boolean(Number(item.is_custom_price)),
         category: item.category,
         isAvailable: Boolean(Number(item.is_available)),
       })),

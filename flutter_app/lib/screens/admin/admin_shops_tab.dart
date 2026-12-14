@@ -20,11 +20,12 @@ class _AdminShopsTabState extends State<AdminShopsTab> {
   bool _loading = true;
 
   static const _iconChoices = [
+    ('local_pizza', 'بيتزا / معجنات', 'Pizza / Pastries'),
+    ('falafel_wrap', 'سندويش فلافل', 'Falafel Wrap'),
     ('restaurant', 'مطعم', 'Restaurant'),
     ('bakery_dining', 'مخبز', 'Bakery'),
     ('lunch_dining', 'سندويشات / مشاوي', 'Sandwiches / Grill'),
     ('local_cafe', 'مقهى / مشروبات', 'Cafe / Drinks'),
-    ('local_pizza', 'بيتزا', 'Pizza'),
     ('fastfood', 'وجبات سريعة', 'Fast Food'),
     ('ramen_dining', 'أطباق ساخنة', 'Noodles / Bowls'),
     ('icecream', 'حلويات', 'Desserts'),
@@ -121,7 +122,11 @@ class _AdminShopsTabState extends State<AdminShopsTab> {
                             value: c.$1,
                             child: Row(
                               children: [
-                                Icon(AppTheme.shopIcon(c.$1), size: 20),
+                                AppTheme.buildShopIcon(
+                                  c.$1,
+                                  color: AppTheme.primary,
+                                  size: 20,
+                                ),
                                 const SizedBox(width: 8),
                                 Text(s.isAr ? c.$2 : c.$3),
                               ],
@@ -227,11 +232,14 @@ class _AdminShopsTabState extends State<AdminShopsTab> {
     final nameCtrl = TextEditingController(text: existing?.name ?? '');
     final descCtrl = TextEditingController(text: existing?.description ?? '');
     final priceCtrl = TextEditingController(
-      text: existing != null ? existing.price.toStringAsFixed(2) : '',
+      text: (existing != null && !existing.isCustomPrice)
+          ? existing.price.toString()
+          : '',
     );
     final catCtrl = TextEditingController(
       text: existing?.category ?? (s.isAr ? 'رئيسي' : 'Main'),
     );
+    bool isCustomPrice = existing?.isCustomPrice ?? false;
     bool isAvailable = existing?.isAvailable ?? true;
 
     final saved = await showDialog<bool>(
@@ -256,17 +264,29 @@ class _AdminShopsTabState extends State<AdminShopsTab> {
                       hintText: s.itemNameHint,
                     ),
                   ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: priceCtrl,
-                    keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true,
+                  const SizedBox(height: 8),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(
+                      s.customPriceAdminToggle,
+                      style: const TextStyle(fontSize: 13.5),
                     ),
-                    decoration: InputDecoration(
-                      labelText: s.priceLabel,
-                      hintText: '4.50',
-                    ),
+                    value: isCustomPrice,
+                    onChanged: (v) => setLocal(() => isCustomPrice = v),
                   ),
+                  if (!isCustomPrice) ...[
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: priceCtrl,
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                      ),
+                      decoration: InputDecoration(
+                        labelText: s.priceLabel,
+                        hintText: '50',
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 12),
                   TextField(
                     controller: catCtrl,
@@ -309,13 +329,14 @@ class _AdminShopsTabState extends State<AdminShopsTab> {
 
     if (saved != true || nameCtrl.text.trim().isEmpty || !mounted) return;
 
-    final price = double.tryParse(priceCtrl.text.trim()) ?? 0.0;
+    final price = isCustomPrice ? 0.0 : (double.tryParse(priceCtrl.text.trim()) ?? 0.0);
     try {
       final api = context.read<ApiService>();
       final payload = {
         'name': nameCtrl.text.trim(),
         'description': descCtrl.text.trim(),
         'price': price,
+        'isCustomPrice': isCustomPrice,
         'category': catCtrl.text.trim(),
         'isAvailable': isAvailable,
       };
@@ -402,9 +423,12 @@ class _AdminShopsTabState extends State<AdminShopsTab> {
                             ),
                             borderRadius: BorderRadius.circular(11),
                           ),
-                          child: Icon(
-                            AppTheme.shopIcon(shop.icon),
-                            color: AppTheme.goldPale,
+                          child: Center(
+                            child: AppTheme.buildShopIcon(
+                              shop.icon,
+                              color: AppTheme.goldPale,
+                              size: 22,
+                            ),
                           ),
                         ),
                         title: Row(
@@ -495,13 +519,20 @@ class _AdminShopsTabState extends State<AdminShopsTab> {
                                         ),
                                       ),
                                     ),
-                                    Text(
-                                      settings.formatPrice(item.price),
-                                      style: const TextStyle(
-                                        fontWeight: FontWeight.w700,
-                                        color: AppTheme.goldDark,
+                                    if (item.isCustomPrice)
+                                      StatusPill(
+                                        label: s.customPriceBadge,
+                                        fg: AppTheme.goldDark,
+                                        bg: AppTheme.goldSoft,
+                                      )
+                                    else
+                                      Text(
+                                        settings.formatPrice(item.price),
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.w700,
+                                          color: AppTheme.goldDark,
+                                        ),
                                       ),
-                                    ),
                                   ],
                                 ),
                                 subtitle: Text(

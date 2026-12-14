@@ -17,6 +17,48 @@ const SEED_DEPARTMENTS = [
   { name: 'مقسم', description: '' },
 ];
 
+const SEED_SHOPS = [
+  {
+    name: 'معجنات ع ذوقك',
+    description: 'معجنات وفطائر طازجة يومياً',
+    category: 'معجنات',
+    phone: '',
+    icon: 'local_pizza',
+    items: [
+      { name: 'جبنة', price: 20, category: 'معجنات', isCustomPrice: false },
+      { name: 'زعتر', price: 20, category: 'معجنات', isCustomPrice: false },
+      { name: 'محمرة', price: 20, category: 'معجنات', isCustomPrice: false },
+      { name: 'محمرة بقشقوان', price: 50, category: 'معجنات', isCustomPrice: false },
+      { name: 'بيتزا', price: 50, category: 'معجنات', isCustomPrice: false },
+      { name: 'زعتر خضار', price: 45, category: 'معجنات', isCustomPrice: false },
+      { name: 'مرتديلا', price: 50, category: 'معجنات', isCustomPrice: false },
+      { name: 'مرتديلا بقشقوان', price: 60, category: 'معجنات', isCustomPrice: false },
+    ],
+  },
+  {
+    name: 'ديبو',
+    description: 'فلافل وسندويش وفول ومسبحة ومشروبات',
+    category: 'فلافل وسندويش',
+    phone: '',
+    icon: 'falafel_wrap',
+    items: [
+      { name: 'سندويش فلافل', price: 150, category: 'سندويش', isCustomPrice: false },
+      { name: 'سندويش بطاطا', price: 200, category: 'سندويش', isCustomPrice: false },
+      { name: 'سندويش بطاطا تشيز', price: 350, category: 'سندويش', isCustomPrice: false },
+      { name: 'سندويش السودة', price: 300, category: 'سندويش', isCustomPrice: false },
+      { name: 'كولا استرو', price: 50, category: 'مشروبات وخبز', isCustomPrice: false },
+      { name: 'ببسي', price: 100, category: 'مشروبات وخبز', isCustomPrice: false },
+      { name: 'سفن اب', price: 100, category: 'مشروبات وخبز', isCustomPrice: false },
+      { name: 'عيران', price: 50, category: 'مشروبات وخبز', isCustomPrice: false },
+      { name: 'خبز سياحي', price: 15, category: 'مشروبات وخبز', isCustomPrice: false },
+      { name: 'فول بلبن', price: 0, category: 'فول ومسبحة', isCustomPrice: true },
+      { name: 'فول بحمض', price: 0, category: 'فول ومسبحة', isCustomPrice: true },
+      { name: 'تسقية بسمنة', price: 0, category: 'فول ومسبحة', isCustomPrice: true },
+      { name: 'مسبحة', price: 0, category: 'فول ومسبحة', isCustomPrice: true },
+    ],
+  },
+];
+
 function nowIso() {
   return new Date().toISOString();
 }
@@ -241,6 +283,7 @@ async function createSchema(db) {
         name TEXT NOT NULL,
         description TEXT NOT NULL DEFAULT '',
         price DOUBLE PRECISION NOT NULL DEFAULT 0,
+        is_custom_price INTEGER NOT NULL DEFAULT 0,
         category TEXT NOT NULL DEFAULT 'Main',
         is_available INTEGER NOT NULL DEFAULT 1,
         created_at TEXT NOT NULL DEFAULT (to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'))
@@ -350,6 +393,7 @@ async function createSchema(db) {
         name TEXT NOT NULL,
         description TEXT NOT NULL DEFAULT '',
         price REAL NOT NULL DEFAULT 0,
+        is_custom_price INTEGER NOT NULL DEFAULT 0,
         category TEXT NOT NULL DEFAULT 'Main',
         is_available INTEGER NOT NULL DEFAULT 1,
         created_at TEXT NOT NULL DEFAULT (datetime('now'))
@@ -434,7 +478,7 @@ async function seedInitialData(db) {
     );
     await tx.execute(
       'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO NOTHING',
-      ['currency', '$']
+      ['currency', 'ل.س ']
     );
 
     let delivDeptId = null;
@@ -460,6 +504,21 @@ async function seedInitialData(db) {
        VALUES (?, ?, ?, ?, ?)`,
       ['delivery.omd@ssrc.com', 'قسم التوصيل', hashPassword(deliveryPassword), 'ddu', delivDeptId]
     );
+
+    for (const shop of SEED_SHOPS) {
+      const shopId = await tx.insert(
+        `INSERT INTO shops (name, description, category, phone, icon)
+         VALUES (?, ?, ?, ?, ?)`,
+        [shop.name, shop.description, shop.category, shop.phone, shop.icon]
+      );
+      for (const item of shop.items) {
+        await tx.execute(
+          `INSERT INTO items (shop_id, name, description, price, is_custom_price, category)
+           VALUES (?, ?, '', ?, ?, ?)`,
+          [shopId, item.name, item.price, item.isCustomPrice ? 1 : 0, item.category]
+        );
+      }
+    }
   });
 }
 
@@ -485,10 +544,17 @@ async function initDatabase({ dbPath, databaseUrl } = {}) {
       : createSqliteAdapter(dbPath || process.env.DB_PATH);
 
   await createSchema(db);
-  // Safe additive migration for existing databases created before target_audience existed
+  // Safe additive migrations for existing databases
   try {
     await db.execRaw(
       "ALTER TABLE notifications ADD COLUMN target_audience TEXT NOT NULL DEFAULT 'ddu'"
+    );
+  } catch (_) {
+    // Column already exists
+  }
+  try {
+    await db.execRaw(
+      'ALTER TABLE items ADD COLUMN is_custom_price INTEGER NOT NULL DEFAULT 0'
     );
   } catch (_) {
     // Column already exists

@@ -390,6 +390,7 @@ function createAdminRouter(db, io, { authenticate, requireRole }) {
           name: i.name,
           description: i.description,
           price: Number(i.price),
+          isCustomPrice: Boolean(Number(i.is_custom_price)),
           category: i.category,
           isAvailable: Boolean(Number(i.is_available)),
           createdAt: i.created_at,
@@ -492,12 +493,13 @@ function createAdminRouter(db, io, { authenticate, requireRole }) {
     const shopId = Number(req.params.shopId);
     const name = String(req.body?.name || '').trim();
     const description = String(req.body?.description || '').trim();
-    const price = Number(req.body?.price);
+    const isCustomPrice = Boolean(req.body?.isCustomPrice);
+    const price = isCustomPrice ? 0 : Number(req.body?.price);
     const category = String(req.body?.category || 'Main').trim();
     const isAvailable = req.body?.isAvailable === undefined ? true : Boolean(req.body.isAvailable);
 
     if (!name) return res.status(400).json({ error: 'Item name is required' });
-    if (Number.isNaN(price) || price < 0) {
+    if (!isCustomPrice && (Number.isNaN(price) || price < 0)) {
       return res.status(400).json({ error: 'Price must be a valid non-negative number' });
     }
 
@@ -505,9 +507,17 @@ function createAdminRouter(db, io, { authenticate, requireRole }) {
     if (!shop) return res.status(404).json({ error: 'Shop not found' });
 
     const id = await db.insert(
-      `INSERT INTO items (shop_id, name, description, price, category, is_available)
-       VALUES (?, ?, ?, ?, ?, ?)`,
-      [shopId, name, description, Math.round(price * 100) / 100, category, isAvailable ? 1 : 0]
+      `INSERT INTO items (shop_id, name, description, price, is_custom_price, category, is_available)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      [
+        shopId,
+        name,
+        description,
+        Math.round(price * 100) / 100,
+        isCustomPrice ? 1 : 0,
+        category,
+        isAvailable ? 1 : 0,
+      ]
     );
 
     const item = await db.queryOne('SELECT * FROM items WHERE id = ?', [id]);
@@ -519,6 +529,7 @@ function createAdminRouter(db, io, { authenticate, requireRole }) {
         name: item.name,
         description: item.description,
         price: Number(item.price),
+        isCustomPrice: Boolean(Number(item.is_custom_price)),
         category: item.category,
         isAvailable: Boolean(Number(item.is_available)),
         createdAt: item.created_at,
@@ -530,20 +541,29 @@ function createAdminRouter(db, io, { authenticate, requireRole }) {
     const id = Number(req.params.id);
     const name = String(req.body?.name || '').trim();
     const description = String(req.body?.description || '').trim();
-    const price = Number(req.body?.price);
+    const isCustomPrice = Boolean(req.body?.isCustomPrice);
+    const price = isCustomPrice ? 0 : Number(req.body?.price);
     const category = String(req.body?.category || 'Main').trim();
     const isAvailable = req.body?.isAvailable === undefined ? true : Boolean(req.body.isAvailable);
 
     if (!name) return res.status(400).json({ error: 'Item name is required' });
-    if (Number.isNaN(price) || price < 0) {
+    if (!isCustomPrice && (Number.isNaN(price) || price < 0)) {
       return res.status(400).json({ error: 'Price must be a valid non-negative number' });
     }
 
     const result = await db.execute(
       `UPDATE items
-       SET name = ?, description = ?, price = ?, category = ?, is_available = ?
+       SET name = ?, description = ?, price = ?, is_custom_price = ?, category = ?, is_available = ?
        WHERE id = ?`,
-      [name, description, Math.round(price * 100) / 100, category, isAvailable ? 1 : 0, id]
+      [
+        name,
+        description,
+        Math.round(price * 100) / 100,
+        isCustomPrice ? 1 : 0,
+        category,
+        isAvailable ? 1 : 0,
+        id,
+      ]
     );
 
     if (result.changes === 0) {
@@ -558,6 +578,7 @@ function createAdminRouter(db, io, { authenticate, requireRole }) {
         name: item.name,
         description: item.description,
         price: Number(item.price),
+        isCustomPrice: Boolean(Number(item.is_custom_price)),
         category: item.category,
         isAvailable: Boolean(Number(item.is_available)),
         createdAt: item.created_at,
