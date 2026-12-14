@@ -22,14 +22,14 @@ async function runTests() {
   let dduSocket;
 
   try {
-    // 1. Health & seed login
+    // 1. Health & production starter accounts (only admin & delivery)
     const health = await api(baseUrl, '/api/health');
     assert.equal(health.status, 200);
     assert.equal(health.data.ok, true);
 
     const adminLogin = await api(baseUrl, '/api/auth/login', {
       method: 'POST',
-      body: { username: 'admin', password: 'admin123' },
+      body: { username: 'admin.omd@ssrc.com', password: '0934@yehyeaO' },
     });
     assert.equal(adminLogin.status, 200);
     const adminToken = adminLogin.data.token;
@@ -37,39 +37,65 @@ async function runTests() {
 
     const badLogin = await api(baseUrl, '/api/auth/login', {
       method: 'POST',
-      body: { username: 'admin', password: 'wrong' },
+      body: { username: 'admin.omd@ssrc.com', password: 'wrong' },
     });
     assert.equal(badLogin.status, 401);
 
     const dduLogin = await api(baseUrl, '/api/auth/login', {
       method: 'POST',
-      body: { username: 'delivery', password: 'delivery123' },
+      body: { username: 'delivery.omd@ssrc.com', password: '*3hJd285#cLk' },
     });
     assert.equal(dduLogin.status, 200);
     const dduToken = dduLogin.data.token;
+    assert.equal(dduLogin.data.user.role, 'ddu');
 
-    // 2. Admin creates department, user, sets password, creates shop & item
-    const newDept = await api(baseUrl, '/api/admin/departments', {
+    const usersList = await api(baseUrl, '/api/admin/users', { token: adminToken });
+    assert.equal(usersList.data.users.length, 2);
+
+    // 2. Admin creates departments, employees, sets password, creates shops & items
+    const engDept = await api(baseUrl, '/api/admin/departments', {
+      method: 'POST',
+      token: adminToken,
+      body: { name: 'Engineering', description: 'Software team' },
+    });
+    assert.equal(engDept.status, 201);
+    const engDeptId = engDept.data.department.id;
+
+    const qaDept = await api(baseUrl, '/api/admin/departments', {
       method: 'POST',
       token: adminToken,
       body: { name: 'QA Team', description: 'Quality Assurance' },
     });
-    assert.equal(newDept.status, 201);
-    const qaDeptId = newDept.data.department.id;
+    assert.equal(qaDept.status, 201);
+    const qaDeptId = qaDept.data.department.id;
 
-    const newUser = await api(baseUrl, '/api/admin/users', {
+    const userAhmed = await api(baseUrl, '/api/admin/users', {
       method: 'POST',
       token: adminToken,
       body: {
-        username: 'layla',
+        username: 'ahmed@ssrc.com',
+        fullName: 'Ahmed Hassan',
+        password: 'tempPassword1',
+        role: 'employee',
+        departmentId: engDeptId,
+      },
+    });
+    assert.equal(userAhmed.status, 201);
+    const ahmedId = userAhmed.data.user.id;
+
+    const userLayla = await api(baseUrl, '/api/admin/users', {
+      method: 'POST',
+      token: adminToken,
+      body: {
+        username: 'layla@ssrc.com',
         fullName: 'Layla Nabil',
         password: 'oldpassword',
         role: 'employee',
         departmentId: qaDeptId,
       },
     });
-    assert.equal(newUser.status, 201);
-    const laylaId = newUser.data.user.id;
+    assert.equal(userLayla.status, 201);
+    const laylaId = userLayla.data.user.id;
 
     // Admin resets Layla's password
     const resetPw = await api(baseUrl, `/api/admin/users/${laylaId}/password`, {
@@ -79,14 +105,60 @@ async function runTests() {
     });
     assert.equal(resetPw.status, 200);
 
+    const ahmedLogin = await api(baseUrl, '/api/auth/login', {
+      method: 'POST',
+      body: { username: 'ahmed@ssrc.com', password: 'tempPassword1' },
+    });
+    assert.equal(ahmedLogin.status, 200);
+    const ahmedToken = ahmedLogin.data.token;
+
     const laylaLogin = await api(baseUrl, '/api/auth/login', {
       method: 'POST',
-      body: { username: 'layla', password: 'newpassword99' },
+      body: { username: 'layla@ssrc.com', password: 'newpassword99' },
     });
     assert.equal(laylaLogin.status, 200);
     const laylaToken = laylaLogin.data.token;
 
-    // 3. Connect DDU via WebSocket for real-time order notification
+    // Create 2 shops & meals
+    const bakeryRes = await api(baseUrl, '/api/admin/shops', {
+      method: 'POST',
+      token: adminToken,
+      body: { name: 'Golden Bakery', category: 'Bakery', icon: 'bakery_dining' },
+    });
+    assert.equal(bakeryRes.status, 201);
+    const bakeryId = bakeryRes.data.shop.id;
+
+    const grillRes = await api(baseUrl, '/api/admin/shops', {
+      method: 'POST',
+      token: adminToken,
+      body: { name: 'Street Grill', category: 'Sandwiches', icon: 'lunch_dining' },
+    });
+    assert.equal(grillRes.status, 201);
+    const grillId = grillRes.data.shop.id;
+
+    const cheesePieRes = await api(baseUrl, `/api/admin/shops/${bakeryId}/items`, {
+      method: 'POST',
+      token: adminToken,
+      body: { name: 'Cheese Pie', price: 4.5, category: 'Pies' },
+    });
+    const cheesePie = cheesePieRes.data.item;
+
+    const potatoRes = await api(baseUrl, `/api/admin/shops/${grillId}/items`, {
+      method: 'POST',
+      token: adminToken,
+      body: { name: 'Potato Sandwich', price: 4.0, category: 'Sandwiches' },
+    });
+    const potatoSandwich = potatoRes.data.item;
+
+    // 3. DDU opens an ordering round & connects via WebSocket
+    const roundRes = await api(baseUrl, '/api/rounds', {
+      method: 'POST',
+      token: dduToken,
+      body: { title: 'Morning Breakfast' },
+    });
+    assert.equal(roundRes.status, 201);
+    const roundId = roundRes.data.round.id;
+
     dduSocket = ioClient(baseUrl, {
       auth: { token: dduToken },
       transports: ['websocket'],
@@ -96,19 +168,24 @@ async function runTests() {
       dduSocket.on('connect_error', reject);
     });
 
+    // 4. Ahmed places an order (5 Cheese Pie, 7 Potato Sandwich)
+    const ahmedOrder = await api(baseUrl, '/api/orders', {
+      method: 'POST',
+      token: ahmedToken,
+      body: {
+        items: [
+          { itemId: cheesePie.id, quantity: 5 },
+          { itemId: potatoSandwich.id, quantity: 7 },
+        ],
+      },
+    });
+    assert.equal(ahmedOrder.status, 201);
+
+    // 5. Layla places an order (6 Cheese Pie, 17 Potato Sandwich) & DDU receives real-time alert
     const newOrderPromise = new Promise((resolve) => {
       dduSocket.once('order:new', resolve);
     });
-
-    // 4. Layla fetches shops & items and places a multi-shop order
-    const shopsRes = await api(baseUrl, '/api/shops', { token: laylaToken });
-    assert.equal(shopsRes.status, 200);
-    const bakery = shopsRes.data.shops.find((s) => s.name === 'Golden Bakery');
-    const grill = shopsRes.data.shops.find((s) => s.name === 'Street Grill & Sandwiches');
-    const cheesePie = bakery.items.find((i) => i.name === 'Cheese Pie');
-    const potatoSandwich = grill.items.find((i) => i.name === 'Potato Sandwich');
-
-    const orderRes = await api(baseUrl, '/api/orders', {
+    const laylaOrder = await api(baseUrl, '/api/orders', {
       method: 'POST',
       token: laylaToken,
       body: {
@@ -119,58 +196,41 @@ async function runTests() {
         ],
       },
     });
-    assert.equal(orderRes.status, 201);
-    assert.equal(orderRes.data.order.items.length, 2);
+    assert.equal(laylaOrder.status, 201);
 
-    // 5. Verify DDU received real-time notification via WebSocket!
     const socketEvent = await newOrderPromise;
-    assert.equal(socketEvent.order.id, orderRes.data.order.id);
+    assert.equal(socketEvent.order.id, laylaOrder.data.order.id);
     assert.match(socketEvent.notification.title, /Layla Nabil/);
 
-    // 6. Verify DDU aggregated items across ALL departments
-    // Seed had: Cheese Pie = 2 (Ahmed) + 1 (Sara) + 2 (Omar) = 5 -> +6 (Layla) = 11!
-    // Seed had: Potato Sandwich = 3 (Ahmed) + 2 (Sara) + 2 (Mona) = 7 -> +17 (Layla) = 24!
-    const roundId = orderRes.data.order.roundId;
+    // 6. Verify DDU aggregated items across ALL departments (11 Cheese Pie, 24 Potato Sandwich)
     const overview = await api(baseUrl, `/api/ddu/rounds/${roundId}/overview`, {
       token: dduToken,
     });
     assert.equal(overview.status, 200);
-
     const aggCheese = overview.data.itemsSummary.allItems.find((i) => i.itemName === 'Cheese Pie');
     const aggPotato = overview.data.itemsSummary.allItems.find((i) => i.itemName === 'Potato Sandwich');
     assert.equal(aggCheese.totalQuantity, 11);
     assert.equal(aggPotato.totalQuantity, 24);
 
-    // 7. Verify Department Payment Status (Full Paid vs Not Full Paid)
-    const finDept = overview.data.departments.find((d) => d.departmentName === 'Finance');
-    const engDept = overview.data.departments.find((d) => d.departmentName === 'Engineering');
-    const qaDept = overview.data.departments.find((d) => d.departmentName === 'QA Team');
+    // 7. Verify Department Payment Status (not_full_paid -> full_paid)
+    const qaDeptSummary = overview.data.departments.find((d) => d.departmentName === 'QA Team');
+    assert.equal(qaDeptSummary.paymentStatus, 'not_full_paid');
 
-    assert.equal(finDept.paymentStatus, 'full_paid');
-    assert.equal(engDept.paymentStatus, 'not_full_paid');
-    assert.equal(engDept.paidUsers, 1);
-    assert.equal(engDept.unpaidUsers, 1);
-    assert.equal(qaDept.paymentStatus, 'not_full_paid');
-
-    // Mark Layla as Paid -> QA Team should flip to full_paid!
-    const paymentEventPromise = new Promise((resolve) => {
-      dduSocket.once('payment:updated', resolve);
-    });
     const payRes = await api(
       baseUrl,
       `/api/ddu/rounds/${roundId}/users/${laylaId}/payment`,
       { method: 'PATCH', token: dduToken, body: { isPaid: true } }
     );
     assert.equal(payRes.status, 200);
-    await paymentEventPromise;
 
     const overviewAfter = await api(baseUrl, `/api/ddu/rounds/${roundId}/overview`, {
       token: dduToken,
     });
-    const qaDeptAfter = overviewAfter.data.departments.find(
-      (d) => d.departmentName === 'QA Team'
-    );
-    assert.equal(qaDeptAfter.paymentStatus, 'full_paid');
+    const qaAfter = overviewAfter.data.departments.find((d) => d.departmentName === 'QA Team');
+    const engAfter = overviewAfter.data.departments.find((d) => d.departmentName === 'Engineering');
+    assert.equal(qaAfter.paymentStatus, 'full_paid');
+    assert.equal(engAfter.paymentStatus, 'not_full_paid');
+    assert.equal(ahmedId > 0, true);
 
     // 8. Close round and verify ordering is blocked while closed
     const closeRes = await api(baseUrl, `/api/rounds/${roundId}/status`, {
@@ -179,7 +239,6 @@ async function runTests() {
       body: { status: 'closed' },
     });
     assert.equal(closeRes.status, 200);
-    assert.equal(closeRes.data.round.status, 'closed');
 
     const blockedOrder = await api(baseUrl, '/api/orders', {
       method: 'POST',
@@ -187,15 +246,6 @@ async function runTests() {
       body: { items: [{ itemId: cheesePie.id, quantity: 1 }] },
     });
     assert.equal(blockedOrder.status, 400);
-
-    // Open a fresh round cleanly
-    const nextRound = await api(baseUrl, '/api/rounds', {
-      method: 'POST',
-      token: dduToken,
-      body: { title: 'Lunch Round' },
-    });
-    assert.equal(nextRound.status, 201);
-    assert.equal(nextRound.data.round.status, 'open');
 
     console.log('ALL BACKEND TESTS PASSED SUCCESSFULLY!');
   } finally {

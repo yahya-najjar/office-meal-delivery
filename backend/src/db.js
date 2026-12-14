@@ -164,6 +164,9 @@ function seedInitialData(db) {
   const userCount = Number(db.prepare('SELECT COUNT(*) AS count FROM users').get().count);
   if (userCount > 0) return;
 
+  const adminPassword = process.env.ADMIN_INIT_PASSWORD || '0934@yehyeaO';
+  const deliveryPassword = process.env.DELIVERY_INIT_PASSWORD || '*3hJd285#cLk';
+
   runInTransaction(db, () => {
     const insertSetting = db.prepare(
       'INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)'
@@ -174,173 +177,28 @@ function seedInitialData(db) {
     const insertDept = db.prepare(
       'INSERT INTO departments (name, description) VALUES (?, ?)'
     );
-    const engId = Number(insertDept.run('Engineering', 'Software & IT team').lastInsertRowid);
-    const finId = Number(insertDept.run('Finance', 'Accounting & Treasury').lastInsertRowid);
-    const hrId = Number(insertDept.run('HR', 'People & Operations').lastInsertRowid);
-    const salesId = Number(insertDept.run('Sales', 'Business Development').lastInsertRowid);
     const delivDeptId = Number(
-      insertDept.run('Delivery Department', 'Internal meal procurement & delivery').lastInsertRowid
+      insertDept.run('قسم التوصيل', 'Delivery Department').lastInsertRowid
     );
 
     const insertUser = db.prepare(
       `INSERT INTO users (username, full_name, password_hash, role, department_id)
        VALUES (?, ?, ?, ?, ?)`
     );
-    insertUser.run('admin', 'System Administrator', hashPassword('admin123'), 'admin', null);
-    const dduId = Number(
-      insertUser.run('delivery', 'Delivery Coordinator', hashPassword('delivery123'), 'ddu', delivDeptId).lastInsertRowid
+    insertUser.run(
+      'admin.omd@ssrc.com',
+      'مدير النظام',
+      hashPassword(adminPassword),
+      'admin',
+      null
     );
-    const ahmedId = Number(
-      insertUser.run('ahmed', 'Ahmed Hassan', hashPassword('123456'), 'employee', engId).lastInsertRowid
+    insertUser.run(
+      'delivery.omd@ssrc.com',
+      'قسم التوصيل',
+      hashPassword(deliveryPassword),
+      'ddu',
+      delivDeptId
     );
-    const saraId = Number(
-      insertUser.run('sara', 'Sara Ali', hashPassword('123456'), 'employee', engId).lastInsertRowid
-    );
-    const omarId = Number(
-      insertUser.run('omar', 'Omar Khaled', hashPassword('123456'), 'employee', finId).lastInsertRowid
-    );
-    const monaId = Number(
-      insertUser.run('mona', 'Mona Saeed', hashPassword('123456'), 'employee', hrId).lastInsertRowid
-    );
-    insertUser.run('khaled', 'Khaled Mansour', hashPassword('123456'), 'employee', salesId);
-
-    const insertShop = db.prepare(
-      `INSERT INTO shops (name, description, category, phone, icon)
-       VALUES (?, ?, ?, ?, ?)`
-    );
-    const bakeryId = Number(
-      insertShop.run(
-        'Golden Bakery',
-        'Fresh stone-oven pies & pastries baked every morning',
-        'Bakery',
-        '555-0101',
-        'bakery_dining'
-      ).lastInsertRowid
-    );
-    const grillId = Number(
-      insertShop.run(
-        'Street Grill & Sandwiches',
-        'Crispy potato sandwiches, falafel & grilled wraps',
-        'Sandwiches',
-        '555-0102',
-        'lunch_dining'
-      ).lastInsertRowid
-    );
-    const cafeId = Number(
-      insertShop.run(
-        'Fresh Bean Cafe',
-        'Hot coffee, iced lattes, tea & fresh juices',
-        'Drinks',
-        '555-0103',
-        'local_cafe'
-      ).lastInsertRowid
-    );
-
-    const insertItem = db.prepare(
-      `INSERT INTO items (shop_id, name, description, price, category)
-       VALUES (?, ?, ?, ?, ?)`
-    );
-    const cheesePieId = Number(
-      insertItem.run(bakeryId, 'Cheese Pie', 'Warm melted akkawi & mozzarella pie', 4.5, 'Pies').lastInsertRowid
-    );
-    const zaatarPieId = Number(
-      insertItem.run(bakeryId, 'Zaatar Pie', 'Wild thyme & extra virgin olive oil', 3.0, 'Pies').lastInsertRowid
-    );
-    insertItem.run(bakeryId, 'Spinach Pie', 'Seasoned baby spinach with lemon & sumac', 3.5, 'Pies');
-    insertItem.run(bakeryId, 'Meat Pie', 'Spiced minced beef flatbread', 5.5, 'Pies');
-
-    const potatoSandId = Number(
-      insertItem.run(grillId, 'Potato Sandwich', 'Crispy spiced fries wrap with garlic sauce', 4.0, 'Sandwiches').lastInsertRowid
-    );
-    const falafelId = Number(
-      insertItem.run(grillId, 'Falafel Sandwich', 'Crunchy chickpea falafel with tahini & pickles', 3.5, 'Sandwiches').lastInsertRowid
-    );
-    insertItem.run(grillId, 'Chicken Shawarma', 'Marinated chicken with toum & pickles', 6.5, 'Wraps');
-    insertItem.run(grillId, 'Beef Burger', 'Grilled beef patty with cheddar & fries', 8.5, 'Burgers');
-
-    const coffeeId = Number(
-      insertItem.run(cafeId, 'Turkish Coffee', 'Rich medium roast cardamom coffee', 2.5, 'Hot Drinks').lastInsertRowid
-    );
-    const latteId = Number(
-      insertItem.run(cafeId, 'Iced Latte', 'Double espresso over cold milk & ice', 4.5, 'Cold Drinks').lastInsertRowid
-    );
-    insertItem.run(cafeId, 'Mint Tea', 'Fresh brewed black tea with mint leaves', 2.0, 'Hot Drinks');
-    insertItem.run(cafeId, 'Fresh Orange Juice', '100% cold-pressed Valencia oranges', 4.0, 'Juices');
-
-    // Seed one active open ordering round with realistic starter orders so DDU views shine immediately
-    const roundId = Number(
-      db
-        .prepare(
-          `INSERT INTO ordering_rounds (title, status, opened_by, notes)
-           VALUES (?, 'open', ?, ?)`
-        )
-        .run('Morning Breakfast Round', dduId, 'Orders open until 10:30 AM').lastInsertRowid
-    );
-
-    const createSeedOrder = (userId, deptId, deptName, isPaid, notes, lineItems) => {
-      const total = lineItems.reduce((sum, li) => sum + li.price * li.qty, 0);
-      const orderId = Number(
-        db
-          .prepare(
-            `INSERT INTO orders (round_id, user_id, department_id, department_name_snapshot, total_amount, is_paid, paid_at, paid_marked_by, notes)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
-          )
-          .run(
-            roundId,
-            userId,
-            deptId,
-            deptName,
-            total,
-            isPaid ? 1 : 0,
-            isPaid ? new Date().toISOString() : null,
-            isPaid ? dduId : null,
-            notes || ''
-          ).lastInsertRowid
-      );
-
-      const insLine = db.prepare(
-        `INSERT INTO order_items (order_id, shop_id, shop_name_snapshot, item_id, item_name_snapshot, unit_price, quantity, line_total)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-      );
-      for (const li of lineItems) {
-        insLine.run(
-          orderId,
-          li.shopId,
-          li.shopName,
-          li.itemId,
-          li.itemName,
-          li.price,
-          li.qty,
-          li.price * li.qty
-        );
-      }
-      return { orderId, total };
-    };
-
-    // Engineering: Ahmed paid, Sara not paid yet -> Department shows "Not Full Paid (1/2 paid)"
-    createSeedOrder(ahmedId, engId, 'Engineering', true, 'Extra garlic sauce please', [
-      { shopId: bakeryId, shopName: 'Golden Bakery', itemId: cheesePieId, itemName: 'Cheese Pie', price: 4.5, qty: 2 },
-      { shopId: grillId, shopName: 'Street Grill & Sandwiches', itemId: potatoSandId, itemName: 'Potato Sandwich', price: 4.0, qty: 3 },
-      { shopId: cafeId, shopName: 'Fresh Bean Cafe', itemId: coffeeId, itemName: 'Turkish Coffee', price: 2.5, qty: 1 },
-    ]);
-    createSeedOrder(saraId, engId, 'Engineering', false, '', [
-      { shopId: bakeryId, shopName: 'Golden Bakery', itemId: cheesePieId, itemName: 'Cheese Pie', price: 4.5, qty: 1 },
-      { shopId: grillId, shopName: 'Street Grill & Sandwiches', itemId: potatoSandId, itemName: 'Potato Sandwich', price: 4.0, qty: 2 },
-      { shopId: cafeId, shopName: 'Fresh Bean Cafe', itemId: latteId, itemName: 'Iced Latte', price: 4.5, qty: 1 },
-    ]);
-
-    // Finance: Omar paid -> Department shows "Full Paid"
-    createSeedOrder(omarId, finId, 'Finance', true, '', [
-      { shopId: bakeryId, shopName: 'Golden Bakery', itemId: cheesePieId, itemName: 'Cheese Pie', price: 4.5, qty: 2 },
-      { shopId: bakeryId, shopName: 'Golden Bakery', itemId: zaatarPieId, itemName: 'Zaatar Pie', price: 3.0, qty: 1 },
-      { shopId: grillId, shopName: 'Street Grill & Sandwiches', itemId: falafelId, itemName: 'Falafel Sandwich', price: 3.5, qty: 2 },
-    ]);
-
-    // HR: Mona unpaid -> Department shows "Not Full Paid (0/1 paid)"
-    createSeedOrder(monaId, hrId, 'HR', false, 'No pickles on sandwich', [
-      { shopId: grillId, shopName: 'Street Grill & Sandwiches', itemId: potatoSandId, itemName: 'Potato Sandwich', price: 4.0, qty: 2 },
-      { shopId: cafeId, shopName: 'Fresh Bean Cafe', itemId: latteId, itemName: 'Iced Latte', price: 4.5, qty: 1 },
-    ]);
   });
 }
 

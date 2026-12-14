@@ -1,3 +1,5 @@
+import 'dart:math';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import '../../config/app_theme.dart';
@@ -25,6 +27,52 @@ class _AdminUsersTabState extends State<AdminUsersTab> {
   void initState() {
     super.initState();
     _load();
+  }
+
+  String _generateStrongPassword({int length = 12}) {
+    const upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+    const lower = 'abcdefghijkmnopqrstuvwxyz';
+    const digits = '23456789';
+    const symbols = '@#%&*!';
+    const all = '$upper$lower$digits$symbols';
+    final rng = Random.secure();
+
+    String pick(String pool) => pool[rng.nextInt(pool.length)];
+
+    final chars = <String>[
+      pick(upper),
+      pick(upper),
+      pick(lower),
+      pick(lower),
+      pick(digits),
+      pick(digits),
+      pick(symbols),
+      pick(symbols),
+    ];
+    while (chars.length < length) {
+      chars.add(pick(all));
+    }
+    for (int i = chars.length - 1; i > 0; i--) {
+      final j = rng.nextInt(i + 1);
+      final tmp = chars[i];
+      chars[i] = chars[j];
+      chars[j] = tmp;
+    }
+    return chars.join();
+  }
+
+  Future<void> _copyToClipboard(String text) async {
+    final s = context.trRead;
+    await Clipboard.setData(ClipboardData(text: text));
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(s.passwordCopied),
+          backgroundColor: AppTheme.primary,
+          duration: const Duration(seconds: 2),
+        ),
+      );
+    }
   }
 
   Future<void> _load() async {
@@ -61,6 +109,7 @@ class _AdminUsersTabState extends State<AdminUsersTab> {
     final fullNameCtrl = TextEditingController(text: existing?.fullName ?? '');
     final usernameCtrl = TextEditingController(text: existing?.username ?? '');
     final passwordCtrl = TextEditingController();
+    bool obscurePw = true;
     String role = existing?.role ?? 'employee';
     int? deptId = existing?.departmentId;
     bool isActive = existing?.isActive ?? true;
@@ -71,10 +120,11 @@ class _AdminUsersTabState extends State<AdminUsersTab> {
         builder: (ctx, setLocal) => AlertDialog(
           title: Text(existing == null ? s.createUser : s.editUser),
           content: SizedBox(
-            width: 420,
+            width: 430,
             child: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   TextField(
                     controller: fullNameCtrl,
@@ -86,6 +136,7 @@ class _AdminUsersTabState extends State<AdminUsersTab> {
                   const SizedBox(height: 12),
                   TextField(
                     controller: usernameCtrl,
+                    keyboardType: TextInputType.emailAddress,
                     decoration: InputDecoration(
                       labelText: s.username,
                       hintText: s.usernameHint,
@@ -95,10 +146,54 @@ class _AdminUsersTabState extends State<AdminUsersTab> {
                     const SizedBox(height: 12),
                     TextField(
                       controller: passwordCtrl,
-                      obscureText: true,
+                      obscureText: obscurePw,
+                      onChanged: (_) => setLocal(() {}),
                       decoration: InputDecoration(
                         labelText: s.initialPassword,
                         hintText: s.min4Chars,
+                        suffixIcon: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (passwordCtrl.text.isNotEmpty)
+                              IconButton(
+                                tooltip: s.copyPassword,
+                                onPressed: () =>
+                                    _copyToClipboard(passwordCtrl.text),
+                                icon: const Icon(
+                                  Icons.copy_rounded,
+                                  size: 19,
+                                  color: AppTheme.primary,
+                                ),
+                              ),
+                            IconButton(
+                              onPressed: () =>
+                                  setLocal(() => obscurePw = !obscurePw),
+                              icon: Icon(
+                                obscurePw
+                                    ? Icons.visibility_outlined
+                                    : Icons.visibility_off_outlined,
+                                size: 20,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: OutlinedButton.icon(
+                        onPressed: () {
+                          final generated = _generateStrongPassword();
+                          passwordCtrl.text = generated;
+                          setLocal(() => obscurePw = false);
+                        },
+                        icon: const Icon(
+                          Icons.auto_awesome_rounded,
+                          size: 17,
+                          color: AppTheme.goldDark,
+                        ),
+                        label: Text(s.generatePassword),
                       ),
                     ),
                   ],
@@ -173,19 +268,36 @@ class _AdminUsersTabState extends State<AdminUsersTab> {
 
     try {
       final api = context.read<ApiService>();
+      final createdPassword = passwordCtrl.text;
+      final createdUsername = usernameCtrl.text.trim();
       if (existing == null) {
         await api.post('/api/admin/users', {
           'fullName': fullNameCtrl.text.trim(),
-          'username': usernameCtrl.text.trim(),
-          'password': passwordCtrl.text,
+          'username': createdUsername,
+          'password': createdPassword,
           'role': role,
           'departmentId': deptId,
           'isActive': isActive,
         });
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(s.userCreatedMsg(createdUsername)),
+              backgroundColor: AppTheme.success,
+              action: createdPassword.isNotEmpty
+                  ? SnackBarAction(
+                      label: s.copyPassword,
+                      textColor: AppTheme.goldPale,
+                      onPressed: () => _copyToClipboard(createdPassword),
+                    )
+                  : null,
+            ),
+          );
+        }
       } else {
         await api.put('/api/admin/users/${existing.id}', {
           'fullName': fullNameCtrl.text.trim(),
-          'username': usernameCtrl.text.trim(),
+          'username': createdUsername,
           'role': role,
           'departmentId': deptId,
           'isActive': isActive,
@@ -204,47 +316,105 @@ class _AdminUsersTabState extends State<AdminUsersTab> {
   Future<void> _showSetPasswordDialog(AppUser user) async {
     final s = context.trRead;
     final pwCtrl = TextEditingController();
+    bool obscurePw = true;
+
     final saved = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(s.setPasswordTitle(user.fullName)),
-        content: SizedBox(
-          width: 360,
-          child: TextField(
-            controller: pwCtrl,
-            obscureText: true,
-            autofocus: true,
-            decoration: InputDecoration(
-              labelText: s.newPassword,
-              hintText: s.min4Chars,
-              prefixIcon: const Icon(Icons.key_rounded),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => AlertDialog(
+          title: Text(s.setPasswordTitle(user.fullName)),
+          content: SizedBox(
+            width: 390,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                TextField(
+                  controller: pwCtrl,
+                  obscureText: obscurePw,
+                  autofocus: true,
+                  onChanged: (_) => setLocal(() {}),
+                  decoration: InputDecoration(
+                    labelText: s.newPassword,
+                    hintText: s.min4Chars,
+                    prefixIcon: const Icon(Icons.key_rounded),
+                    suffixIcon: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (pwCtrl.text.isNotEmpty)
+                          IconButton(
+                            tooltip: s.copyPassword,
+                            onPressed: () => _copyToClipboard(pwCtrl.text),
+                            icon: const Icon(
+                              Icons.copy_rounded,
+                              size: 19,
+                              color: AppTheme.primary,
+                            ),
+                          ),
+                        IconButton(
+                          onPressed: () =>
+                              setLocal(() => obscurePw = !obscurePw),
+                          icon: Icon(
+                            obscurePw
+                                ? Icons.visibility_outlined
+                                : Icons.visibility_off_outlined,
+                            size: 20,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: OutlinedButton.icon(
+                    onPressed: () {
+                      pwCtrl.text = _generateStrongPassword();
+                      setLocal(() => obscurePw = false);
+                    },
+                    icon: const Icon(
+                      Icons.auto_awesome_rounded,
+                      size: 17,
+                      color: AppTheme.goldDark,
+                    ),
+                    label: Text(s.generatePassword),
+                  ),
+                ),
+              ],
             ),
           ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: Text(s.cancel),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: Text(s.updatePassword),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: Text(s.cancel),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: Text(s.updatePassword),
-          ),
-        ],
       ),
     );
     if (saved != true || pwCtrl.text.isEmpty || !mounted) return;
 
+    final updatedPw = pwCtrl.text;
     try {
       await context.read<ApiService>().patch(
         '/api/admin/users/${user.id}/password',
-        {'password': pwCtrl.text},
+        {'password': updatedPw},
       );
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(s.passwordUpdatedMsg(user.username)),
             backgroundColor: AppTheme.success,
+            action: SnackBarAction(
+              label: s.copyPassword,
+              textColor: AppTheme.goldPale,
+              onPressed: () => _copyToClipboard(updatedPw),
+            ),
           ),
         );
       }

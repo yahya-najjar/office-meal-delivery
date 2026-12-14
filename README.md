@@ -21,17 +21,9 @@ Powered by a self-hosted **Node.js + Socket.IO + SQLite** backend with real-time
 
 ---
 
-## Starter Demo Accounts
+## Accounts & Access
 
-| Role | Username | Password | Department |
-|---|---|---|---|
-| Admin (`مدير النظام`) | `admin` | `admin123` | — |
-| Delivery Dept (`قسم التوصيل`) | `delivery` | `delivery123` | Delivery Department |
-| Employee (`موظف`) | `ahmed` | `123456` | Engineering |
-| Employee (`موظف`) | `sara` | `123456` | Engineering |
-| Employee (`موظف`) | `omar` | `123456` | Finance |
-| Employee (`موظف`) | `mona` | `123456` | HR |
-| Employee (`موظف`) | `khaled` | `123456` | Sales |
+Only the Admin and Delivery Department accounts are initialized on a fresh database. The Admin creates all additional departments, users (with built-in strong password generator), shops, and menu items from the Admin Console.
 
 ---
 

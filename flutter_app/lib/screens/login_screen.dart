@@ -17,7 +17,6 @@ class _LoginScreenState extends State<LoginScreen> {
   final _usernameCtrl = TextEditingController();
   final _passwordCtrl = TextEditingController();
   bool _obscurePassword = true;
-  bool _showDemoAccounts = false;
 
   @override
   void dispose() {
@@ -33,58 +32,6 @@ class _LoginScreenState extends State<LoginScreen> {
       username: _usernameCtrl.text,
       password: _passwordCtrl.text,
     );
-  }
-
-  void _fillDemo(String username, String password) {
-    _usernameCtrl.text = username;
-    _passwordCtrl.text = password;
-    setState(() {});
-  }
-
-  Future<void> _openServerUrlDialog() async {
-    final auth = context.read<AuthProvider>();
-    final s = context.trRead;
-    final ctrl = TextEditingController(text: auth.serverUrl);
-    final result = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(s.serverUrlTitle),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              s.serverUrlDesc,
-              style: const TextStyle(fontSize: 13, color: AppTheme.textSecondary),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: ctrl,
-              textDirection: TextDirection.ltr,
-              decoration: InputDecoration(
-                labelText: s.serverUrl,
-                hintText: 'http://localhost:3000',
-              ),
-              keyboardType: TextInputType.url,
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: Text(s.cancel),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
-            child: Text(s.save),
-          ),
-        ],
-      ),
-    );
-
-    if (result != null && result.isNotEmpty) {
-      await auth.updateServerUrl(result);
-    }
   }
 
   @override
@@ -139,10 +86,10 @@ class _LoginScreenState extends State<LoginScreen> {
                         Container(
                           width: 42,
                           height: 42,
-                          decoration: BoxDecoration(
+                          decoration: const BoxDecoration(
                             shape: BoxShape.circle,
                             gradient: AppTheme.goldAvatarGradient,
-                            boxShadow: const [
+                            boxShadow: [
                               BoxShadow(
                                 color: Color(0x45000000),
                                 blurRadius: 12,
@@ -185,12 +132,6 @@ class _LoginScreenState extends State<LoginScreen> {
                           ),
                         ),
                         const SsfLanguageToggle(darkBackground: true),
-                        const SizedBox(width: 8),
-                        SsfTopbarIconButton(
-                          icon: Icons.dns_outlined,
-                          tooltip: s.serverUrl,
-                          onPressed: _openServerUrlDialog,
-                        ),
                       ],
                     ),
                   ),
@@ -221,16 +162,11 @@ class _LoginScreenState extends State<LoginScreen> {
                                     const SizedBox(width: 48),
                                     SizedBox(
                                       width: 440,
-                                      child: _buildVaultCard(
-                                        context,
-                                        auth,
-                                        s,
-                                        portalTitle,
-                                      ),
+                                      child: _buildVaultCard(context, auth, s),
                                     ),
                                   ],
                                 )
-                              : _buildVaultCard(context, auth, s, portalTitle),
+                              : _buildVaultCard(context, auth, s),
                         ),
                       ),
                     ),
@@ -248,7 +184,6 @@ class _LoginScreenState extends State<LoginScreen> {
     BuildContext context,
     AuthProvider auth,
     AppStrings s,
-    String portalTitle,
   ) {
     return Container(
       decoration: BoxDecoration(
@@ -341,6 +276,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   TextFormField(
                     controller: _usernameCtrl,
                     textInputAction: TextInputAction.next,
+                    keyboardType: TextInputType.emailAddress,
                     autofillHints: const [AutofillHints.username],
                     decoration: InputDecoration(
                       labelText: s.username,
@@ -436,100 +372,6 @@ class _LoginScreenState extends State<LoginScreen> {
                               Text(s.signIn),
                             ],
                           ),
-                  ),
-                  const SizedBox(height: 14),
-
-                  // Demo accounts & Server URL strip
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      TextButton.icon(
-                        onPressed: () => setState(
-                          () => _showDemoAccounts = !_showDemoAccounts,
-                        ),
-                        icon: Icon(
-                          _showDemoAccounts
-                              ? Icons.expand_less_rounded
-                              : Icons.key_rounded,
-                          size: 18,
-                        ),
-                        label: Text(s.demoAccounts),
-                      ),
-                      TextButton.icon(
-                        onPressed: _openServerUrlDialog,
-                        icon: const Icon(Icons.dns_outlined, size: 17),
-                        label: Text(s.serverUrl),
-                      ),
-                    ],
-                  ),
-
-                  if (_showDemoAccounts)
-                    Container(
-                      margin: const EdgeInsets.only(top: 6),
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: AppTheme.surface2,
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: AppTheme.border),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            s.tapToFillDemo,
-                            style: const TextStyle(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w600,
-                              color: AppTheme.textSecondary,
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          Wrap(
-                            spacing: 8,
-                            runSpacing: 8,
-                            children: [
-                              ActionChip(
-                                avatar: const Icon(Icons.person_rounded, size: 16),
-                                label: Text('${s.roleEmployee} (ahmed)'),
-                                onPressed: () => _fillDemo('ahmed', '123456'),
-                              ),
-                              ActionChip(
-                                avatar: const Icon(Icons.person_rounded, size: 16),
-                                label: Text('${s.roleEmployee} (sara)'),
-                                onPressed: () => _fillDemo('sara', '123456'),
-                              ),
-                              ActionChip(
-                                avatar: const Icon(
-                                  Icons.delivery_dining_rounded,
-                                  size: 16,
-                                ),
-                                label: Text('${s.roleDdu} (delivery)'),
-                                onPressed: () =>
-                                    _fillDemo('delivery', 'delivery123'),
-                              ),
-                              ActionChip(
-                                avatar: const Icon(
-                                  Icons.admin_panel_settings_rounded,
-                                  size: 16,
-                                ),
-                                label: Text('${s.roleAdmin} (admin)'),
-                                onPressed: () => _fillDemo('admin', 'admin123'),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-
-                  const SizedBox(height: 8),
-                  Text(
-                    '${s.serverLabel} ${auth.serverUrl}',
-                    textAlign: TextAlign.center,
-                    textDirection: TextDirection.ltr,
-                    style: const TextStyle(
-                      fontSize: 11.5,
-                      color: AppTheme.textDim,
-                    ),
                   ),
                 ],
               ),

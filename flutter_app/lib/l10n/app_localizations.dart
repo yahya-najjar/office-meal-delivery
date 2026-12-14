@@ -25,7 +25,7 @@ class AppStrings {
         'Sign in with your company username and password',
       );
   String get username => pick('اسم المستخدم', 'Username');
-  String get usernameHint => pick('مثال: ahmed أو delivery أو admin', 'e.g. ahmed, delivery, admin');
+  String get usernameHint => pick('مثال: user@ssrc.com', 'e.g. user@ssrc.com');
   String get enterUsername => pick('الرجاء إدخال اسم المستخدم', 'Enter your username');
   String get password => pick('كلمة المرور', 'Password');
   String get enterPassword => pick('الرجاء إدخال كلمة المرور', 'Enter your password');
@@ -261,6 +261,12 @@ class AppStrings {
   String setPasswordTitle(String name) => isAr ? 'تعيين كلمة المرور — $name' : 'Set Password — $name';
   String get newPassword => pick('كلمة المرور الجديدة', 'New Password');
   String get updatePassword => pick('تحديث كلمة المرور', 'Update Password');
+  String get generatePassword => pick('توليد كلمة مرور', 'Generate Password');
+  String get copyPassword => pick('نسخ كلمة المرور', 'Copy Password');
+  String get passwordCopied => pick('تم نسخ كلمة المرور', 'Password copied to clipboard');
+  String userCreatedMsg(String username) => isAr
+      ? 'تم إنشاء المستخدم $username بنجاح'
+      : 'User $username created successfully';
   String passwordUpdatedMsg(String username) => isAr
       ? 'تم تحديث كلمة المرور للمستخدم @$username'
       : 'Password updated for @$username';

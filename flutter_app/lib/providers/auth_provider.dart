@@ -29,10 +29,7 @@ class AuthProvider extends ChangeNotifier {
 
   Future<void> init() async {
     final prefs = await SharedPreferences.getInstance();
-    final savedUrl = prefs.getString(_kServerUrlKey);
-    if (savedUrl != null && savedUrl.isNotEmpty) {
-      api.setBaseUrl(savedUrl);
-    }
+    api.setBaseUrl(ApiService.defaultBaseUrl());
 
     // Fetch public app settings if reachable
     try {
