@@ -27,7 +27,11 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   FlutterWindow window(project);
   Win32Window::Point origin(10, 10);
   Win32Window::Size size(1280, 800);
-  if (!window.Create(L"Office Meal Delivery — بوابة طلبات الوجبات", origin, size)) {
+  // UTF-16 escaped Arabic title ("بوابة طلبات الوجبات - Office Meal Delivery")
+  // avoids MSVC CP1252 mojibake on systems without /utf-8.
+  if (!window.Create(
+          L"\u0628\u0648\u0627\u0628\u0629 \u0637\u0644\u0628\u0627\u062A \u0627\u0644\u0648\u062C\u0628\u0627\u062A - Office Meal Delivery",
+          origin, size)) {
     return EXIT_FAILURE;
   }
   window.SetQuitOnClose(true);
