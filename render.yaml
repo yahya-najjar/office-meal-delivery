@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: office-meal-delivery
+    runtime: docker
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    plan: free
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: HOST
+        value: 0.0.0.0
+      - key: DB_PATH
+        value: /app/data/food.db
+      - key: JWT_SECRET
+        generateValue: true

@@ -1,0 +1,17 @@
+services:
+  meal-delivery-api:
+    build: .
+    container_name: meal-delivery-api
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      - PORT=3000
+      - HOST=0.0.0.0
+      - JWT_SECRET=${JWT_SECRET:-office-meal-delivery-secret-key-change-me}
+      - DB_PATH=/app/data/food.db
+    volumes:
+      - meal_delivery_data:/app/data
+
+volumes:
+  meal_delivery_data:
