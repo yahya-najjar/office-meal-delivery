@@ -150,8 +150,6 @@ class _ItemsSummaryTabState extends State<ItemsSummaryTab> {
                                   Text(
                                     s.shopTotalsLine(
                                       shopGroup.totalQuantity,
-                                      shopGroup.preparedCount,
-                                      shopGroup.itemCount,
                                       shopGroup.shopPhone,
                                     ),
                                     style: TextStyle(
@@ -180,11 +178,6 @@ class _ItemsSummaryTabState extends State<ItemsSummaryTab> {
                           item: item,
                           settings: settings,
                           showShopSubtitle: false,
-                          onTogglePrepared: (val) => ddu.toggleItemPrepared(
-                            shopName: item.shopName,
-                            itemName: item.itemName,
-                            isPrepared: val,
-                          ),
                         ),
                       ),
                     ],
@@ -202,11 +195,6 @@ class _ItemsSummaryTabState extends State<ItemsSummaryTab> {
                         item: item,
                         settings: settings,
                         showShopSubtitle: true,
-                        onTogglePrepared: (val) => ddu.toggleItemPrepared(
-                          shopName: item.shopName,
-                          itemName: item.itemName,
-                          isPrepared: val,
-                        ),
                       ),
                     )
                     .toList(),
@@ -222,13 +210,11 @@ class _AggregatedItemTile extends StatelessWidget {
   final AggregatedItem item;
   final AppSettings settings;
   final bool showShopSubtitle;
-  final ValueChanged<bool> onTogglePrepared;
 
   const _AggregatedItemTile({
     required this.item,
     required this.settings,
     required this.showShopSubtitle,
-    required this.onTogglePrepared,
   });
 
   @override
@@ -241,38 +227,27 @@ class _AggregatedItemTile extends StatelessWidget {
           border: Border(bottom: BorderSide(color: AppTheme.divider)),
         ),
         child: ExpansionTile(
-          tilePadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+          tilePadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
           childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-          leading: Checkbox(
-            value: item.isPrepared,
-            activeColor: AppTheme.success,
-            onChanged: (v) => onTogglePrepared(v ?? false),
-          ),
           title: Row(
             children: [
               Container(
                 constraints: const BoxConstraints(minWidth: 50),
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                 decoration: BoxDecoration(
-                  color: item.isPrepared
-                      ? AppTheme.successBg
-                      : AppTheme.goldSoft,
+                  color: AppTheme.goldSoft,
                   borderRadius: BorderRadius.circular(10),
                   border: Border.all(
-                    color: item.isPrepared
-                        ? AppTheme.success.withValues(alpha: 0.35)
-                        : AppTheme.gold.withValues(alpha: 0.5),
+                    color: AppTheme.gold.withValues(alpha: 0.5),
                   ),
                 ),
                 child: Text(
                   '${item.totalQuantity}×',
                   textAlign: TextAlign.center,
-                  style: TextStyle(
+                  style: const TextStyle(
                     fontSize: 16,
                     fontWeight: FontWeight.w800,
-                    color: item.isPrepared
-                        ? AppTheme.success
-                        : AppTheme.primary,
+                    color: AppTheme.primary,
                   ),
                 ),
               ),
@@ -283,15 +258,10 @@ class _AggregatedItemTile extends StatelessWidget {
                   children: [
                     Text(
                       item.itemName,
-                      style: TextStyle(
+                      style: const TextStyle(
                         fontSize: 15.5,
                         fontWeight: FontWeight.w700,
-                        decoration: item.isPrepared
-                            ? TextDecoration.lineThrough
-                            : null,
-                        color: item.isPrepared
-                            ? AppTheme.textDim
-                            : AppTheme.textPrimary,
+                        color: AppTheme.textPrimary,
                       ),
                     ),
                     Text(

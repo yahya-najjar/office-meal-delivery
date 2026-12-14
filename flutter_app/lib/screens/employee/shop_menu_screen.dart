@@ -358,6 +358,7 @@ class ShopMenuScreen extends StatelessWidget {
                 child: SsfGoldButton(
                   onPressed: onOpenCart,
                   height: 50,
+                  fullWidth: true,
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [

@@ -175,9 +175,9 @@ class AppStrings {
         'ستظهر الأعداد المجمّعة من كل الأقسام هنا بشكل فوري.',
         'Aggregated item totals across all departments will appear here live.',
       );
-  String shopTotalsLine(int qty, int checked, int count, String phone) => isAr
-      ? '$qty صنف إجمالاً • $checked/$count تم تجهيزه${phone.isNotEmpty ? ' • هاتف: $phone' : ''}'
-      : '$qty total items • $checked/$count checked${phone.isNotEmpty ? ' • Tel: $phone' : ''}';
+  String shopTotalsLine(int qty, String phone) => isAr
+      ? '$qty صنف إجمالاً${phone.isNotEmpty ? ' • هاتف: $phone' : ''}'
+      : '$qty total items${phone.isNotEmpty ? ' • Tel: $phone' : ''}';
   String ordersAcrossDepts(int n) => isAr
       ? '$n طلب من الأقسام'
       : '$n order${n == 1 ? '' : 's'} across departments';

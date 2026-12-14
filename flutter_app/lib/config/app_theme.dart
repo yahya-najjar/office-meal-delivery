@@ -249,20 +249,29 @@ class AppTheme {
         }),
       ),
       chipTheme: ChipThemeData(
-        backgroundColor: Colors.white,
+        backgroundColor: mintSoft,
         selectedColor: primary,
+        disabledColor: surfaceAlt,
         checkmarkColor: goldPale,
+        surfaceTintColor: Colors.transparent,
         labelStyle: const TextStyle(
           fontFamily: fontFamily,
-          fontWeight: FontWeight.w600,
+          fontWeight: FontWeight.w700,
           fontSize: 13,
+          color: primary,
         ),
         secondaryLabelStyle: const TextStyle(
           fontFamily: fontFamily,
           fontWeight: FontWeight.w700,
+          fontSize: 13,
           color: Colors.white,
         ),
-        side: const BorderSide(color: border),
+        side: WidgetStateBorderSide.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) {
+            return const BorderSide(color: primary, width: 1.2);
+          }
+          return const BorderSide(color: borderStrong, width: 1.1);
+        }),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(10),
         ),
@@ -294,6 +303,10 @@ class AppTheme {
       ),
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
+        showCloseIcon: true,
+        closeIconColor: Colors.white,
+        actionTextColor: goldPale,
+        backgroundColor: g900,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         contentTextStyle: const TextStyle(
           fontFamily: fontFamily,

@@ -41,11 +41,10 @@ class _CartSheetState extends State<CartSheet> {
       cart.clear();
       if (!mounted) return;
       Navigator.of(context).pop();
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(s.orderSubmittedMsg),
-          backgroundColor: AppTheme.success,
-        ),
+      showAppToast(
+        context,
+        s.orderSubmittedMsg,
+        backgroundColor: AppTheme.success,
       );
       widget.onOrderSubmitted?.call();
     } catch (e) {
@@ -337,6 +336,7 @@ class _CartSheetState extends State<CartSheet> {
                     onPressed:
                         (!canOrder || ordering.isSubmitting) ? null : _submitOrder,
                     height: 50,
+                    fullWidth: true,
                     child: ordering.isSubmitting
                         ? const SizedBox(
                             width: 18,

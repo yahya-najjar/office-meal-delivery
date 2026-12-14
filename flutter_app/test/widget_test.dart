@@ -5,6 +5,7 @@ import 'package:meal_delivery_app/models/models.dart';
 import 'package:meal_delivery_app/providers/cart_provider.dart';
 import 'package:meal_delivery_app/providers/locale_provider.dart';
 import 'package:meal_delivery_app/widgets/quantity_stepper.dart';
+import 'package:meal_delivery_app/widgets/ssf_chrome.dart';
 import 'package:meal_delivery_app/widgets/status_badges.dart';
 import 'package:provider/provider.dart';
 
@@ -132,5 +133,88 @@ void main() {
 
     expect(find.text('مدفوع بالكامل'), findsOneWidget);
     expect(find.text('غير مكتمل الدفع (1/3)'), findsOneWidget);
+  });
+
+  testWidgets('ChipTheme renders readable dark text on unselected chips',
+      (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.buildTheme(),
+        home: Scaffold(
+          body: Row(
+            children: [
+              ActionChip(label: const Text('50 ل.س'), onPressed: () {}),
+              ChoiceChip(
+                label: const Text('الموظفون'),
+                selected: false,
+                onSelected: (_) {},
+              ),
+              ChoiceChip(
+                label: const Text('الكل'),
+                selected: true,
+                onSelected: (_) {},
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    final actionTextStyle =
+        DefaultTextStyle.of(tester.element(find.text('50 ل.س'))).style;
+    final unselectedChoiceStyle =
+        DefaultTextStyle.of(tester.element(find.text('الموظفون'))).style;
+    final selectedChoiceStyle =
+        DefaultTextStyle.of(tester.element(find.text('الكل'))).style;
+
+    expect(actionTextStyle.color, AppTheme.primary);
+    expect(unselectedChoiceStyle.color, AppTheme.primary);
+    expect(selectedChoiceStyle.color, Colors.white);
+  });
+
+  testWidgets('showAppToast shows X button and auto-dismisses even with action',
+      (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.buildTheme(),
+        home: Scaffold(
+          body: Builder(
+            builder: (ctx) => ElevatedButton(
+              onPressed: () => showAppToast(
+                ctx,
+                'تم إنشاء المستخدم بنجاح',
+                backgroundColor: AppTheme.success,
+                duration: const Duration(seconds: 2),
+                action: SnackBarAction(
+                  label: 'نسخ كلمة المرور',
+                  onPressed: () {},
+                ),
+              ),
+              child: const Text('Show Toast'),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Show Toast'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('تم إنشاء المستخدم بنجاح'), findsOneWidget);
+    expect(find.byIcon(Icons.close), findsOneWidget);
+
+    // Wait past duration + dismiss animation: must auto-dismiss!
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+    expect(find.text('تم إنشاء المستخدم بنجاح'), findsNothing);
+
+    // Show again and verify X close icon dismisses immediately
+    await tester.tap(find.text('Show Toast'));
+    await tester.pumpAndSettle();
+    expect(find.text('تم إنشاء المستخدم بنجاح'), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.close));
+    await tester.pumpAndSettle();
+    expect(find.text('تم إنشاء المستخدم بنجاح'), findsNothing);
   });
 }

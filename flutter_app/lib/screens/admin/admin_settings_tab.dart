@@ -50,8 +50,10 @@ class _AdminSettingsTabState extends State<AdminSettingsTab> {
       });
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(e.toString()), backgroundColor: AppTheme.danger),
+        showAppToast(
+          context,
+          e.toString(),
+          backgroundColor: AppTheme.danger,
         );
       }
     } finally {
@@ -71,16 +73,17 @@ class _AdminSettingsTabState extends State<AdminSettingsTab> {
           AppSettings.fromJson(res['settings'] as Map<String, dynamic>?);
       if (!mounted) return;
       context.read<AuthProvider>().updateSettings(updated);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(s.settingsSaved),
-          backgroundColor: AppTheme.success,
-        ),
+      showAppToast(
+        context,
+        s.settingsSaved,
+        backgroundColor: AppTheme.success,
       );
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(e.toString()), backgroundColor: AppTheme.danger),
+        showAppToast(
+          context,
+          e.toString(),
+          backgroundColor: AppTheme.danger,
         );
       }
     } finally {
@@ -123,11 +126,10 @@ class _AdminSettingsTabState extends State<AdminSettingsTab> {
       final deletedRounds = (res['deletedRounds'] as num?)?.toInt() ?? 0;
 
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(s.ordersClearedResult(deletedOrders, deletedRounds)),
-          backgroundColor: AppTheme.success,
-        ),
+      showAppToast(
+        context,
+        s.ordersClearedResult(deletedOrders, deletedRounds),
+        backgroundColor: AppTheme.success,
       );
       await Future.wait([
         _load(),
@@ -135,8 +137,10 @@ class _AdminSettingsTabState extends State<AdminSettingsTab> {
       ]);
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(e.toString()), backgroundColor: AppTheme.danger),
+        showAppToast(
+          context,
+          e.toString(),
+          backgroundColor: AppTheme.danger,
         );
       }
     } finally {

@@ -134,17 +134,18 @@ class _DduShellState extends State<DduShell> {
           closeExisting: true,
         );
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(titleCtrl.text.trim()),
-              backgroundColor: AppTheme.success,
-            ),
+          showAppToast(
+            context,
+            titleCtrl.text.trim(),
+            backgroundColor: AppTheme.success,
           );
         }
       } catch (e) {
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(e.toString()), backgroundColor: AppTheme.danger),
+          showAppToast(
+            context,
+            e.toString(),
+            backgroundColor: AppTheme.danger,
           );
         }
       }
@@ -289,16 +290,52 @@ class _DduShellState extends State<DduShell> {
               await ddu.updateRoundStatus(round.id, status);
             } catch (e) {
               if (context.mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text(e.toString()),
-                    backgroundColor: AppTheme.danger,
-                  ),
+                showAppToast(
+                  context,
+                  e.toString(),
+                  backgroundColor: AppTheme.danger,
                 );
               }
             }
           },
         ),
+        if (widget.embeddedInAdmin)
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+            decoration: const BoxDecoration(
+              color: AppTheme.surface2,
+              border: Border(bottom: BorderSide(color: AppTheme.border)),
+            ),
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  _EmbeddedTabPill(
+                    icon: Icons.checklist_rounded,
+                    label: s.navByItems,
+                    selected: _selectedIndex == 0,
+                    onTap: () => _selectTab(0),
+                  ),
+                  const SizedBox(width: 8),
+                  _EmbeddedTabPill(
+                    icon: Icons.apartment_rounded,
+                    label: s.navDepartments,
+                    selected: _selectedIndex == 1,
+                    onTap: () => _selectTab(1),
+                  ),
+                  const SizedBox(width: 8),
+                  _EmbeddedTabPill(
+                    icon: Icons.notifications_active_rounded,
+                    label: s.navLiveFeed,
+                    selected: _selectedIndex == 2,
+                    badgeCount: ddu.unreadCount,
+                    onTap: () => _selectTab(2),
+                  ),
+                ],
+              ),
+            ),
+          ),
         Expanded(
           child: ddu.isLoading && overview == null
               ? const Center(child: CircularProgressIndicator())
@@ -359,14 +396,7 @@ class _DduShellState extends State<DduShell> {
     );
 
     if (widget.embeddedInAdmin) {
-      return Scaffold(
-        body: content,
-        bottomNavigationBar: NavigationBar(
-          selectedIndex: _selectedIndex,
-          onDestinationSelected: _selectTab,
-          destinations: _navDestinations(s, ddu.unreadCount),
-        ),
-      );
+      return content;
     }
 
     final topBar = SsfTopBar(
@@ -511,12 +541,14 @@ class _RoundControlHeader extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Wrap(
-            spacing: 10,
-            runSpacing: 10,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            alignment: WrapAlignment.spaceBetween,
-            children: [
+          SizedBox(
+            width: double.infinity,
+            child: Wrap(
+              spacing: 10,
+              runSpacing: 10,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              alignment: WrapAlignment.spaceBetween,
+              children: [
               InkWell(
                 onTap: onSelectRound,
                 borderRadius: BorderRadius.circular(12),
@@ -601,6 +633,7 @@ class _RoundControlHeader extends StatelessWidget {
                 ],
               ),
             ],
+            ),
           ),
           if (totals != null) ...[
             const SizedBox(height: 12),
@@ -702,6 +735,66 @@ class _MetricChip extends StatelessWidget {
             ],
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _EmbeddedTabPill extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final bool selected;
+  final int badgeCount;
+  final VoidCallback onTap;
+
+  const _EmbeddedTabPill({
+    required this.icon,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+    this.badgeCount = 0,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(10),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+        decoration: BoxDecoration(
+          color: selected ? AppTheme.primary : Colors.white,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(
+            color: selected ? AppTheme.primary : AppTheme.borderStrong,
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Badge(
+              isLabelVisible: badgeCount > 0,
+              backgroundColor: AppTheme.danger,
+              label: Text('$badgeCount'),
+              child: Icon(
+                icon,
+                size: 18,
+                color: selected ? AppTheme.goldPale : AppTheme.primary,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Text(
+              label,
+              style: TextStyle(
+                fontFamily: AppTheme.fontFamily,
+                fontSize: 13.5,
+                fontWeight: FontWeight.w700,
+                color: selected ? Colors.white : AppTheme.primary,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

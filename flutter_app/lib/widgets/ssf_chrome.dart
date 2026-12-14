@@ -70,12 +70,57 @@ class SsfGoldSeam extends StatelessWidget {
   }
 }
 
+/// Shows a consistent floating toast that always includes a close (X) icon and
+/// always auto-dismisses after [duration], even when an [action] is provided
+/// (Flutter 3.50 defaults `persist` to `action != null`, which previously kept
+/// action snackbars stuck on screen indefinitely).
+void showAppToast(
+  BuildContext context,
+  String message, {
+  Color backgroundColor = AppTheme.primary,
+  SnackBarAction? action,
+  Duration? duration,
+}) {
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  if (messenger == null) return;
+  final effectiveDuration = duration ??
+      (action != null
+          ? const Duration(seconds: 6)
+          : const Duration(seconds: 4));
+  final screenWidth = MediaQuery.maybeOf(context)?.size.width ?? 0;
+  final toastWidth = screenWidth >= 720 ? 520.0 : null;
+
+  messenger.clearSnackBars();
+  messenger.showSnackBar(
+    SnackBar(
+      content: Text(
+        message,
+        style: const TextStyle(
+          fontFamily: AppTheme.fontFamily,
+          color: Colors.white,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+      backgroundColor: backgroundColor,
+      behavior: SnackBarBehavior.floating,
+      width: toastWidth,
+      showCloseIcon: true,
+      closeIconColor: Colors.white,
+      duration: effectiveDuration,
+      persist: false,
+      dismissDirection: DismissDirection.horizontal,
+      action: action,
+    ),
+  );
+}
+
 /// Royal Gold CTA button matching `.ssf-btn-gold` (gold gradient + dark emerald ink).
 class SsfGoldButton extends StatelessWidget {
   final VoidCallback? onPressed;
   final Widget child;
   final double height;
   final EdgeInsetsGeometry padding;
+  final bool fullWidth;
 
   const SsfGoldButton({
     super.key,
@@ -83,11 +128,25 @@ class SsfGoldButton extends StatelessWidget {
     required this.child,
     this.height = 48,
     this.padding = const EdgeInsets.symmetric(horizontal: 20),
+    this.fullWidth = false,
   });
 
   @override
   Widget build(BuildContext context) {
     final enabled = onPressed != null;
+    final styledChild = DefaultTextStyle.merge(
+      style: const TextStyle(
+        fontFamily: AppTheme.fontFamily,
+        color: AppTheme.primaryDark,
+        fontWeight: FontWeight.w700,
+        fontSize: 15,
+      ),
+      child: IconTheme.merge(
+        data: const IconThemeData(color: AppTheme.primaryDark, size: 20),
+        child: child,
+      ),
+    );
+
     return DecoratedBox(
       decoration: BoxDecoration(
         gradient: enabled ? AppTheme.goldGradient : null,
@@ -109,21 +168,13 @@ class SsfGoldButton extends StatelessWidget {
           onTap: onPressed,
           borderRadius: BorderRadius.circular(12),
           child: Container(
+            width: fullWidth ? double.infinity : null,
             height: height,
             padding: padding,
-            alignment: Alignment.center,
-            child: DefaultTextStyle.merge(
-              style: const TextStyle(
-                fontFamily: AppTheme.fontFamily,
-                color: AppTheme.primaryDark,
-                fontWeight: FontWeight.w700,
-                fontSize: 15,
-              ),
-              child: IconTheme.merge(
-                data: const IconThemeData(color: AppTheme.primaryDark, size: 20),
-                child: child,
-              ),
-            ),
+            alignment: fullWidth ? Alignment.center : null,
+            child: fullWidth
+                ? styledChild
+                : Center(widthFactor: 1, child: styledChild),
           ),
         ),
       ),

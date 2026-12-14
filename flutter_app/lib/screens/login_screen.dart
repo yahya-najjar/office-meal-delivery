@@ -355,6 +355,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   SsfGoldButton(
                     onPressed: auth.isLoading ? null : _submit,
                     height: 50,
+                    fullWidth: true,
                     child: auth.isLoading
                         ? const SizedBox(
                             width: 20,

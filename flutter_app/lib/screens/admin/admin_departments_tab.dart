@@ -105,8 +105,10 @@ class _AdminDepartmentsTabState extends State<AdminDepartmentsTab> {
       await _load();
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(e.toString()), backgroundColor: AppTheme.danger),
+        showAppToast(
+          context,
+          e.toString(),
+          backgroundColor: AppTheme.danger,
         );
       }
     }
@@ -139,8 +141,10 @@ class _AdminDepartmentsTabState extends State<AdminDepartmentsTab> {
       await _load();
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(e.toString()), backgroundColor: AppTheme.danger),
+        showAppToast(
+          context,
+          e.toString(),
+          backgroundColor: AppTheme.danger,
         );
       }
     }

@@ -43,7 +43,12 @@ Future<CustomPriceResult?> showCustomPriceDialog(
           );
         }
 
+        final currentTyped = amountCtrl.text.trim();
         return AlertDialog(
+          insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+          titlePadding: const EdgeInsets.fromLTRB(20, 18, 20, 8),
+          contentPadding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
+          actionsPadding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
           title: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
@@ -67,98 +72,104 @@ Future<CustomPriceResult?> showCustomPriceDialog(
           ),
           content: SizedBox(
             width: 390,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  s.customPricePrompt,
-                  style: const TextStyle(
-                    fontSize: 13,
-                    color: AppTheme.textSecondary,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    for (final preset in const [25, 50, 75, 100, 150, 200])
-                      ActionChip(
-                        label: Text('$preset $currency'),
-                        onPressed: () {
-                          amountCtrl.text = '$preset';
-                          setLocal(() => errorText = null);
-                        },
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 14),
-                TextField(
-                  controller: amountCtrl,
-                  autofocus: true,
-                  keyboardType:
-                      const TextInputType.numberWithOptions(decimal: true),
-                  onSubmitted: (_) => submit(),
-                  onChanged: (_) {
-                    if (errorText != null) setLocal(() => errorText = null);
-                  },
-                  decoration: InputDecoration(
-                    labelText: s.customAmountField,
-                    hintText: '50',
-                    suffixText: currency,
-                    errorText: errorText,
-                  ),
-                ),
-                const SizedBox(height: 14),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      s.quantityLabel,
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w700,
-                        color: AppTheme.primary,
-                      ),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    s.customPricePrompt,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      color: AppTheme.textSecondary,
                     ),
-                    Container(
-                      decoration: BoxDecoration(
-                        color: AppTheme.mintSoft,
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(
-                          color: AppTheme.primary.withValues(alpha: 0.35),
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final preset in const [25, 50, 75, 100, 150, 200])
+                        ChoiceChip(
+                          showCheckmark: false,
+                          selected: currentTyped == '$preset',
+                          label: Text('$preset $currency'),
+                          onSelected: (_) {
+                            amountCtrl.text = '$preset';
+                            amountCtrl.selection = TextSelection.collapsed(
+                              offset: amountCtrl.text.length,
+                            );
+                            setLocal(() => errorText = null);
+                          },
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: amountCtrl,
+                    autofocus: true,
+                    scrollPadding: const EdgeInsets.only(bottom: 120),
+                    keyboardType:
+                        const TextInputType.numberWithOptions(decimal: true),
+                    onSubmitted: (_) => submit(),
+                    onChanged: (_) => setLocal(() => errorText = null),
+                    decoration: InputDecoration(
+                      labelText: s.customAmountField,
+                      hintText: '50',
+                      suffixText: currency,
+                      errorText: errorText,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        s.quantityLabel,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w700,
+                          color: AppTheme.primary,
                         ),
                       ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          IconButton(
-                            onPressed:
-                                qty > 1 ? () => setLocal(() => qty--) : null,
-                            icon: const Icon(Icons.remove_rounded, size: 18),
+                      Container(
+                        decoration: BoxDecoration(
+                          color: AppTheme.mintSoft,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: AppTheme.primary.withValues(alpha: 0.35),
                           ),
-                          SizedBox(
-                            width: 28,
-                            child: Text(
-                              '$qty',
-                              textAlign: TextAlign.center,
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w700,
-                                fontSize: 15,
-                                color: AppTheme.primary,
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            IconButton(
+                              onPressed:
+                                  qty > 1 ? () => setLocal(() => qty--) : null,
+                              icon: const Icon(Icons.remove_rounded, size: 18),
+                            ),
+                            SizedBox(
+                              width: 28,
+                              child: Text(
+                                '$qty',
+                                textAlign: TextAlign.center,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 15,
+                                  color: AppTheme.primary,
+                                ),
                               ),
                             ),
-                          ),
-                          IconButton(
-                            onPressed: () => setLocal(() => qty++),
-                            icon: const Icon(Icons.add_rounded, size: 18),
-                          ),
-                        ],
+                            IconButton(
+                              onPressed: () => setLocal(() => qty++),
+                              icon: const Icon(Icons.add_rounded, size: 18),
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
-                  ],
-                ),
-              ],
+                    ],
+                  ),
+                ],
+              ),
             ),
           ),
           actions: [

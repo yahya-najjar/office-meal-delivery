@@ -49,8 +49,10 @@ class _AdminShopsTabState extends State<AdminShopsTab> {
       });
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(e.toString()), backgroundColor: AppTheme.danger),
+        showAppToast(
+          context,
+          e.toString(),
+          backgroundColor: AppTheme.danger,
         );
       }
     } finally {
@@ -183,8 +185,10 @@ class _AdminShopsTabState extends State<AdminShopsTab> {
       await _load();
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(e.toString()), backgroundColor: AppTheme.danger),
+        showAppToast(
+          context,
+          e.toString(),
+          backgroundColor: AppTheme.danger,
         );
       }
     }
@@ -217,8 +221,10 @@ class _AdminShopsTabState extends State<AdminShopsTab> {
       await _load();
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(e.toString()), backgroundColor: AppTheme.danger),
+        showAppToast(
+          context,
+          e.toString(),
+          backgroundColor: AppTheme.danger,
         );
       }
     }
@@ -348,8 +354,10 @@ class _AdminShopsTabState extends State<AdminShopsTab> {
       await _load();
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(e.toString()), backgroundColor: AppTheme.danger),
+        showAppToast(
+          context,
+          e.toString(),
+          backgroundColor: AppTheme.danger,
         );
       }
     }
@@ -361,8 +369,10 @@ class _AdminShopsTabState extends State<AdminShopsTab> {
       await _load();
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(e.toString()), backgroundColor: AppTheme.danger),
+        showAppToast(
+          context,
+          e.toString(),
+          backgroundColor: AppTheme.danger,
         );
       }
     }

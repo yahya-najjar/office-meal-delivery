@@ -65,12 +65,11 @@ class _AdminUsersTabState extends State<AdminUsersTab> {
     final s = context.trRead;
     await Clipboard.setData(ClipboardData(text: text));
     if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(s.passwordCopied),
-          backgroundColor: AppTheme.primary,
-          duration: const Duration(seconds: 2),
-        ),
+      showAppToast(
+        context,
+        s.passwordCopied,
+        backgroundColor: AppTheme.primary,
+        duration: const Duration(seconds: 3),
       );
     }
   }
@@ -95,8 +94,10 @@ class _AdminUsersTabState extends State<AdminUsersTab> {
       });
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(e.toString()), backgroundColor: AppTheme.danger),
+        showAppToast(
+          context,
+          e.toString(),
+          backgroundColor: AppTheme.danger,
         );
       }
     } finally {
@@ -280,19 +281,18 @@ class _AdminUsersTabState extends State<AdminUsersTab> {
           'isActive': isActive,
         });
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(s.userCreatedMsg(createdUsername)),
-              backgroundColor: AppTheme.success,
-              action: createdPassword.isNotEmpty
-                  ? SnackBarAction(
-                      label: s.copyPassword,
-                      textColor: AppTheme.goldPale,
-                      onPressed: () => _copyToClipboard(createdPassword),
-                    )
-                  : null,
-            ),
-          );
+        showAppToast(
+          context,
+          s.userCreatedMsg(createdUsername),
+          backgroundColor: AppTheme.success,
+          action: createdPassword.isNotEmpty
+              ? SnackBarAction(
+                  label: s.copyPassword,
+                  textColor: AppTheme.goldPale,
+                  onPressed: () => _copyToClipboard(createdPassword),
+                )
+              : null,
+        );
         }
       } else {
         await api.put('/api/admin/users/${existing.id}', {
@@ -306,8 +306,10 @@ class _AdminUsersTabState extends State<AdminUsersTab> {
       await _load();
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(e.toString()), backgroundColor: AppTheme.danger),
+        showAppToast(
+          context,
+          e.toString(),
+          backgroundColor: AppTheme.danger,
         );
       }
     }
@@ -406,22 +408,23 @@ class _AdminUsersTabState extends State<AdminUsersTab> {
         {'password': updatedPw},
       );
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(s.passwordUpdatedMsg(user.username)),
-            backgroundColor: AppTheme.success,
-            action: SnackBarAction(
-              label: s.copyPassword,
-              textColor: AppTheme.goldPale,
-              onPressed: () => _copyToClipboard(updatedPw),
-            ),
+        showAppToast(
+          context,
+          s.passwordUpdatedMsg(user.username),
+          backgroundColor: AppTheme.success,
+          action: SnackBarAction(
+            label: s.copyPassword,
+            textColor: AppTheme.goldPale,
+            onPressed: () => _copyToClipboard(updatedPw),
           ),
         );
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(e.toString()), backgroundColor: AppTheme.danger),
+        showAppToast(
+          context,
+          e.toString(),
+          backgroundColor: AppTheme.danger,
         );
       }
     }
@@ -454,8 +457,10 @@ class _AdminUsersTabState extends State<AdminUsersTab> {
       await _load();
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(e.toString()), backgroundColor: AppTheme.danger),
+        showAppToast(
+          context,
+          e.toString(),
+          backgroundColor: AppTheme.danger,
         );
       }
     }
