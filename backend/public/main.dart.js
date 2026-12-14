@@ -31520,7 +31520,7 @@ yw:function yw(a,b,c){this.c=a
 this.d=b
 this.a=c},
 aNR(a,b){return new A.MK(a)},
-b2G(){var s="http://localhost:3000",r=A.avv()
+b2G(){var s="https://office-meal-delivery.onrender.com",r=A.avv()
 if((r.gkq()==="localhost"||r.gkq()==="127.0.0.1")&&r.gnw()!==3000)return s
 if(r.geX()==="http"||r.geX()==="https")return r.gyP()
 return s},
@@ -115206,7 +115206,6 @@ B.of=new A.bc(125e3)
 B.Sq=new A.bc(14e4)
 B.Sr=new A.bc(15e3)
 B.Ss=new A.bc(15e5)
-B.hV=new A.bc(15e6)
 B.St=new A.bc(16667)
 B.dZ=new A.bc(167e3)
 B.Su=new A.bc(18e4)
@@ -115225,6 +115224,7 @@ B.SA=new A.bc(4e4)
 B.bp=new A.bc(4e6)
 B.SB=new A.bc(45e3)
 B.SC=new A.bc(45e4)
+B.hV=new A.bc(45e6)
 B.hW=new A.bc(5e4)
 B.fC=new A.bc(5e5)
 B.hX=new A.bc(6e5)

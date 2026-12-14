@@ -19,6 +19,7 @@ class ApiService {
   ApiService({String? baseUrl}) : _baseUrl = baseUrl ?? defaultBaseUrl();
 
   static const String _envBaseUrl = String.fromEnvironment('API_BASE_URL');
+  static const String hostedBaseUrl = 'https://office-meal-delivery.onrender.com';
 
   static String defaultBaseUrl() {
     if (_envBaseUrl.isNotEmpty) {
@@ -26,21 +27,17 @@ class ApiService {
     }
     if (kIsWeb) {
       final base = Uri.base;
-      // When served directly by the Node backend (same origin), use it directly.
-      // During `flutter run -d chrome`, localhost uses a random dev port -> talk to port 3000.
+      // When served directly by Render or local backend, talk to the same origin.
       if ((base.host == 'localhost' || base.host == '127.0.0.1') &&
           base.port != 3000) {
-        return 'http://localhost:3000';
+        return hostedBaseUrl;
       }
       if (base.scheme == 'http' || base.scheme == 'https') {
         return base.origin;
       }
-      return 'http://localhost:3000';
+      return hostedBaseUrl;
     }
-    if (defaultTargetPlatform == TargetPlatform.android) {
-      return 'http://10.0.2.2:3000';
-    }
-    return 'http://localhost:3000';
+    return hostedBaseUrl;
   }
 
   String get baseUrl => _baseUrl;
@@ -83,27 +80,27 @@ class ApiService {
         case 'GET':
           response = await http
               .get(uri, headers: _headers())
-              .timeout(const Duration(seconds: 15));
+              .timeout(const Duration(seconds: 45));
           break;
         case 'POST':
           response = await http
               .post(uri, headers: _headers(), body: jsonEncode(body ?? {}))
-              .timeout(const Duration(seconds: 15));
+              .timeout(const Duration(seconds: 45));
           break;
         case 'PUT':
           response = await http
               .put(uri, headers: _headers(), body: jsonEncode(body ?? {}))
-              .timeout(const Duration(seconds: 15));
+              .timeout(const Duration(seconds: 45));
           break;
         case 'PATCH':
           response = await http
               .patch(uri, headers: _headers(), body: jsonEncode(body ?? {}))
-              .timeout(const Duration(seconds: 15));
+              .timeout(const Duration(seconds: 45));
           break;
         case 'DELETE':
           response = await http
               .delete(uri, headers: _headers())
-              .timeout(const Duration(seconds: 15));
+              .timeout(const Duration(seconds: 45));
           break;
         default:
           throw ApiException('Unsupported HTTP method $method');
