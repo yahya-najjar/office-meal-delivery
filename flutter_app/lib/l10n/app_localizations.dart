@@ -130,6 +130,7 @@ class AppStrings {
   String get liveActive => pick('الإشعارات الفورية مفعّلة', 'Live notifications active');
   String get reconnecting => pick('جارٍ إعادة الاتصال...', 'Reconnecting...');
   String get navByItems => pick('حسب الأصناف', 'By Items');
+  String get navByPerson => pick('حسب الأشخاص', 'By Person');
   String get navDepartments => pick('الأقسام', 'Departments');
   String get navLiveFeed => pick('البث المباشر', 'Live Feed');
   String get notifications => pick('الإشعارات', 'Notifications');
@@ -168,8 +169,16 @@ class AppStrings {
         'الأعداد المجمّعة من جميع الأقسام — اضغط على أي صنف لعرض التفاصيل',
         'Combined totals from all departments — tap an item for breakdown',
       );
+  String get shopPrepByDeptSub => pick(
+        'تجهيز طلبات كل قسم بشكل منفصل للمتجر — بدون تفاصيل الموظفين',
+        'Separate pack per department for shop preparation — no employee details',
+      );
+  String get byDepartment => pick('حسب القسم', 'By Department');
   String get byShop => pick('حسب المتجر', 'By Shop');
   String get allItems => pick('كل الأصناف', 'All Items');
+  String deptPackTotalsLine(int qty, int shopCount) => isAr
+      ? '$qty صنف إجمالاً${shopCount > 1 ? ' • $shopCount متاجر' : ''}'
+      : '$qty total items${shopCount > 1 ? ' • $shopCount shops' : ''}';
   String get noItemsInRound => pick('لا توجد أصناف مطلوبة في هذه الجولة بعد', 'No items ordered in this round yet');
   String get noItemsInRoundSub => pick(
         'ستظهر الأعداد المجمّعة من كل الأقسام هنا بشكل فوري.',

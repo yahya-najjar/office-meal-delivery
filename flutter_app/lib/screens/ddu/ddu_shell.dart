@@ -166,84 +166,87 @@ class _DduShellState extends State<DduShell> {
         initialChildSize: 0.6,
         minChildSize: 0.35,
         maxChildSize: 0.9,
-        builder: (_, scrollCtrl) => Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 16, 12, 12),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      s.orderingRounds,
-                      style: const TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w700,
-                        color: AppTheme.primary,
+        builder: (_, scrollCtrl) => SafeArea(
+          top: false,
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 16, 12, 12),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        s.orderingRounds,
+                        style: const TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w700,
+                          color: AppTheme.primary,
+                        ),
                       ),
                     ),
-                  ),
-                  FilledButton.icon(
-                    onPressed: () {
-                      Navigator.pop(ctx);
-                      _showOpenRoundDialog();
-                    },
-                    icon: const Icon(Icons.add_rounded, size: 18),
-                    label: Text(s.newRound),
-                  ),
-                ],
+                    FilledButton.icon(
+                      onPressed: () {
+                        Navigator.pop(ctx);
+                        _showOpenRoundDialog();
+                      },
+                      icon: const Icon(Icons.add_rounded, size: 18),
+                      label: Text(s.newRound),
+                    ),
+                  ],
+                ),
               ),
-            ),
-            const Divider(height: 1),
-            Expanded(
-              child: ddu.rounds.isEmpty
-                  ? Center(child: Text(s.noRoundsYet))
-                  : ListView.separated(
-                      controller: scrollCtrl,
-                      padding: const EdgeInsets.all(14),
-                      itemCount: ddu.rounds.length,
-                      separatorBuilder: (_, _) => const SizedBox(height: 8),
-                      itemBuilder: (_, index) {
-                        final r = ddu.rounds[index];
-                        final selected = r.id == ddu.selectedRoundId;
-                        return Card(
-                          color: selected ? AppTheme.mintSoft : Colors.white,
-                          child: ListTile(
-                            onTap: () {
-                              Navigator.pop(ctx);
-                              ddu.selectRound(r.id);
-                            },
-                            title: Row(
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    r.title,
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.w700,
+              const Divider(height: 1),
+              Expanded(
+                child: ddu.rounds.isEmpty
+                    ? Center(child: Text(s.noRoundsYet))
+                    : ListView.separated(
+                        controller: scrollCtrl,
+                        padding: const EdgeInsets.all(14),
+                        itemCount: ddu.rounds.length,
+                        separatorBuilder: (_, _) => const SizedBox(height: 8),
+                        itemBuilder: (_, index) {
+                          final r = ddu.rounds[index];
+                          final selected = r.id == ddu.selectedRoundId;
+                          return Card(
+                            color: selected ? AppTheme.mintSoft : Colors.white,
+                            child: ListTile(
+                              onTap: () {
+                                Navigator.pop(ctx);
+                                ddu.selectRound(r.id);
+                              },
+                              title: Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      r.title,
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w700,
+                                      ),
                                     ),
                                   ),
-                                ),
-                                RoundStatusBadge(status: r.status),
-                              ],
-                            ),
-                            subtitle: Padding(
-                              padding: const EdgeInsets.only(top: 6),
-                              child: Text(
-                                '${formatOrderTime(r.openedAt, isArabic: s.isAr)} • ${r.orderCount} ${s.metricOrders} • ${s.paidLabel} ${settings.formatPrice(r.paidAmount)} / ${settings.formatPrice(r.totalAmount)}',
-                                style: const TextStyle(fontSize: 12.5),
+                                  RoundStatusBadge(status: r.status),
+                                ],
                               ),
+                              subtitle: Padding(
+                                padding: const EdgeInsets.only(top: 6),
+                                child: Text(
+                                  '${formatOrderTime(r.openedAt, isArabic: s.isAr)} • ${r.orderCount} ${s.metricOrders} • ${s.paidLabel} ${settings.formatPrice(r.paidAmount)} / ${settings.formatPrice(r.totalAmount)}',
+                                  style: const TextStyle(fontSize: 12.5),
+                                ),
+                              ),
+                              trailing: selected
+                                  ? const Icon(
+                                      Icons.check_circle_rounded,
+                                      color: AppTheme.primary,
+                                    )
+                                  : null,
                             ),
-                            trailing: selected
-                                ? const Icon(
-                                    Icons.check_circle_rounded,
-                                    color: AppTheme.primary,
-                                  )
-                                : null,
-                          ),
-                        );
-                      },
-                    ),
-            ),
-          ],
+                          );
+                        },
+                      ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -319,8 +322,8 @@ class _DduShellState extends State<DduShell> {
                   ),
                   const SizedBox(width: 8),
                   _EmbeddedTabPill(
-                    icon: Icons.apartment_rounded,
-                    label: s.navDepartments,
+                    icon: Icons.people_rounded,
+                    label: s.navByPerson,
                     selected: _selectedIndex == 1,
                     onTap: () => _selectTab(1),
                   ),
@@ -453,9 +456,9 @@ class _DduShellState extends State<DduShell> {
                       label: s.navByItems,
                     ),
                     SsfSidebarItem(
-                      icon: Icons.apartment_outlined,
-                      activeIcon: Icons.apartment_rounded,
-                      label: s.navDepartments,
+                      icon: Icons.people_outline_rounded,
+                      activeIcon: Icons.people_rounded,
+                      label: s.navByPerson,
                     ),
                     SsfSidebarItem(
                       icon: Icons.notifications_none_rounded,
@@ -493,9 +496,9 @@ class _DduShellState extends State<DduShell> {
         label: s.navByItems,
       ),
       NavigationDestination(
-        icon: const Icon(Icons.apartment_outlined),
-        selectedIcon: const Icon(Icons.apartment_rounded),
-        label: s.navDepartments,
+        icon: const Icon(Icons.people_outline_rounded),
+        selectedIcon: const Icon(Icons.people_rounded),
+        label: s.navByPerson,
       ),
       NavigationDestination(
         icon: Badge(

@@ -6,6 +6,160 @@ import '../../models/models.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/ddu_provider.dart';
 
+enum ItemsPrepView { byDepartment, byShop, allItems }
+
+class DepartmentPackItem {
+  final String shopName;
+  final String itemName;
+  final double unitPrice;
+  final int totalQuantity;
+  final double totalAmount;
+
+  const DepartmentPackItem({
+    required this.shopName,
+    required this.itemName,
+    required this.unitPrice,
+    required this.totalQuantity,
+    required this.totalAmount,
+  });
+}
+
+class DepartmentPackShopGroup {
+  final String shopName;
+  final String shopIcon;
+  final int totalQuantity;
+  final double totalAmount;
+  final List<DepartmentPackItem> items;
+
+  const DepartmentPackShopGroup({
+    required this.shopName,
+    required this.shopIcon,
+    required this.totalQuantity,
+    required this.totalAmount,
+    required this.items,
+  });
+}
+
+class DepartmentPackSummary {
+  final String departmentName;
+  final int totalQuantity;
+  final double totalAmount;
+  final List<DepartmentPackShopGroup> shops;
+
+  const DepartmentPackSummary({
+    required this.departmentName,
+    required this.totalQuantity,
+    required this.totalAmount,
+    required this.shops,
+  });
+}
+
+/// Aggregates all items in [overview] into clean per-department shop packs
+/// without any employee/person details, so the delivery person can ask each
+/// shop to pack one bag per department.
+List<DepartmentPackSummary> buildDepartmentPacks(
+  DduRoundOverview overview, {
+  String? shopFilter,
+}) {
+  final shopIconByName = <String, String>{
+    for (final s in overview.byShop) s.shopName: s.shopIcon,
+  };
+
+  // deptName -> shopName -> itemKey -> mutable accumulator
+  final deptMap = <String, Map<String, Map<String, _PackItemAcc>>>{};
+
+  for (final order in overview.orders) {
+    final deptName =
+        order.departmentName.trim().isEmpty ? 'عام' : order.departmentName.trim();
+    for (final line in order.items) {
+      if (shopFilter != null && line.shopName != shopFilter) continue;
+      final shopMap = deptMap.putIfAbsent(deptName, () => {});
+      final itemMap = shopMap.putIfAbsent(line.shopName, () => {});
+      final itemKey = '${line.itemName}@@${line.unitPrice.toStringAsFixed(2)}';
+      final acc = itemMap.putIfAbsent(
+        itemKey,
+        () => _PackItemAcc(
+          shopName: line.shopName,
+          itemName: line.itemName,
+          unitPrice: line.unitPrice,
+        ),
+      );
+      acc.totalQuantity += line.quantity;
+      acc.totalAmount += line.lineTotal;
+    }
+  }
+
+  final deptNames = deptMap.keys.toList()..sort();
+  final result = <DepartmentPackSummary>[];
+
+  for (final deptName in deptNames) {
+    final shopMap = deptMap[deptName]!;
+    final shopNames = shopMap.keys.toList()..sort();
+    final shops = <DepartmentPackShopGroup>[];
+    int deptQty = 0;
+    double deptAmount = 0;
+
+    for (final shopName in shopNames) {
+      final items = shopMap[shopName]!.values.map((a) {
+        return DepartmentPackItem(
+          shopName: a.shopName,
+          itemName: a.itemName,
+          unitPrice: a.unitPrice,
+          totalQuantity: a.totalQuantity,
+          totalAmount: a.totalAmount,
+        );
+      }).toList()
+        ..sort((a, b) {
+          final qtyCmp = b.totalQuantity.compareTo(a.totalQuantity);
+          if (qtyCmp != 0) return qtyCmp;
+          return a.itemName.compareTo(b.itemName);
+        });
+
+      final shopQty = items.fold<int>(0, (sum, i) => sum + i.totalQuantity);
+      final shopAmount = items.fold<double>(0, (sum, i) => sum + i.totalAmount);
+      deptQty += shopQty;
+      deptAmount += shopAmount;
+
+      shops.add(
+        DepartmentPackShopGroup(
+          shopName: shopName,
+          shopIcon: shopIconByName[shopName] ?? 'restaurant',
+          totalQuantity: shopQty,
+          totalAmount: shopAmount,
+          items: items,
+        ),
+      );
+    }
+
+    if (shops.isNotEmpty) {
+      result.add(
+        DepartmentPackSummary(
+          departmentName: deptName,
+          totalQuantity: deptQty,
+          totalAmount: deptAmount,
+          shops: shops,
+        ),
+      );
+    }
+  }
+
+  return result;
+}
+
+class _PackItemAcc {
+  final String shopName;
+  final String itemName;
+  final double unitPrice;
+  int totalQuantity = 0;
+  double totalAmount = 0;
+
+  _PackItemAcc({
+    required this.shopName,
+    required this.itemName,
+    required this.unitPrice,
+  });
+}
+
 class ItemsSummaryTab extends StatefulWidget {
   final DduRoundOverview overview;
 
@@ -16,7 +170,8 @@ class ItemsSummaryTab extends StatefulWidget {
 }
 
 class _ItemsSummaryTabState extends State<ItemsSummaryTab> {
-  bool _groupByShop = true;
+  ItemsPrepView _view = ItemsPrepView.byDepartment;
+  String? _selectedShopFilter;
 
   @override
   Widget build(BuildContext context) {
@@ -57,6 +212,15 @@ class _ItemsSummaryTabState extends State<ItemsSummaryTab> {
       );
     }
 
+    final effectiveShopFilter = (_selectedShopFilter != null &&
+            byShop.any((sh) => sh.shopName == _selectedShopFilter))
+        ? _selectedShopFilter
+        : null;
+
+    final deptPacks = _view == ItemsPrepView.byDepartment
+        ? buildDepartmentPacks(widget.overview, shopFilter: effectiveShopFilter)
+        : const <DepartmentPackSummary>[];
+
     return RefreshIndicator(
       onRefresh: () => ddu.refreshSelectedRound(),
       child: ListView(
@@ -80,7 +244,9 @@ class _ItemsSummaryTabState extends State<ItemsSummaryTab> {
                     ),
                   ),
                   Text(
-                    s.shopPrepSub,
+                    _view == ItemsPrepView.byDepartment
+                        ? s.shopPrepByDeptSub
+                        : s.shopPrepSub,
                     style: const TextStyle(
                       fontSize: 12.5,
                       color: AppTheme.textSecondary,
@@ -88,21 +254,90 @@ class _ItemsSummaryTabState extends State<ItemsSummaryTab> {
                   ),
                 ],
               ),
-              SegmentedButton<bool>(
-                showSelectedIcon: false,
-                segments: [
-                  ButtonSegment(value: true, label: Text(s.byShop)),
-                  ButtonSegment(value: false, label: Text(s.allItems)),
-                ],
-                selected: {_groupByShop},
-                onSelectionChanged: (sel) =>
-                    setState(() => _groupByShop = sel.first),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: SegmentedButton<ItemsPrepView>(
+                  showSelectedIcon: false,
+                  segments: [
+                    ButtonSegment(
+                      value: ItemsPrepView.byDepartment,
+                      label: Text(
+                        s.byDepartment,
+                        maxLines: 1,
+                        softWrap: false,
+                      ),
+                    ),
+                    ButtonSegment(
+                      value: ItemsPrepView.byShop,
+                      label: Text(
+                        s.byShop,
+                        maxLines: 1,
+                        softWrap: false,
+                      ),
+                    ),
+                    ButtonSegment(
+                      value: ItemsPrepView.allItems,
+                      label: Text(
+                        s.allItems,
+                        maxLines: 1,
+                        softWrap: false,
+                      ),
+                    ),
+                  ],
+                  selected: {_view},
+                  onSelectionChanged: (sel) => setState(() => _view = sel.first),
+                ),
               ),
             ],
           ),
+
+          if (_view == ItemsPrepView.byDepartment && byShop.length > 1) ...[
+            const SizedBox(height: 12),
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  Padding(
+                    padding: const EdgeInsetsDirectional.only(end: 8),
+                    child: ChoiceChip(
+                      showCheckmark: false,
+                      label: Text(s.all),
+                      selected: effectiveShopFilter == null,
+                      onSelected: (_) =>
+                          setState(() => _selectedShopFilter = null),
+                    ),
+                  ),
+                  ...byShop.map(
+                    (sh) => Padding(
+                      padding: const EdgeInsetsDirectional.only(end: 8),
+                      child: ChoiceChip(
+                        showCheckmark: false,
+                        label: Text(sh.shopName),
+                        selected: effectiveShopFilter == sh.shopName,
+                        onSelected: (_) =>
+                            setState(() => _selectedShopFilter = sh.shopName),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+
           const SizedBox(height: 14),
 
-          if (_groupByShop)
+          if (_view == ItemsPrepView.byDepartment)
+            ...deptPacks.map(
+              (dept) => Padding(
+                padding: const EdgeInsets.only(bottom: 14),
+                child: _DepartmentPackCard(
+                  pack: dept,
+                  settings: settings,
+                  showShopHeaders: effectiveShopFilter == null,
+                ),
+              ),
+            )
+          else if (_view == ItemsPrepView.byShop)
             ...byShop.map(
               (shopGroup) => Padding(
                 padding: const EdgeInsets.only(bottom: 14),
@@ -200,6 +435,189 @@ class _ItemsSummaryTabState extends State<ItemsSummaryTab> {
                     .toList(),
               ),
             ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DepartmentPackCard extends StatelessWidget {
+  final DepartmentPackSummary pack;
+  final AppSettings settings;
+  final bool showShopHeaders;
+
+  const _DepartmentPackCard({
+    required this.pack,
+    required this.settings,
+    required this.showShopHeaders,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.tr;
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: const BoxDecoration(
+              gradient: LinearGradient(
+                colors: [AppTheme.g900, AppTheme.primary],
+              ),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(
+                    gradient: AppTheme.goldGradient,
+                    borderRadius: BorderRadius.circular(11),
+                  ),
+                  child: const Center(
+                    child: Icon(
+                      Icons.apartment_rounded,
+                      color: AppTheme.primaryDark,
+                      size: 22,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        pack.departmentName,
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                          color: Colors.white,
+                        ),
+                      ),
+                      Text(
+                        s.deptPackTotalsLine(
+                          pack.totalQuantity,
+                          pack.shops.length,
+                        ),
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          color: AppTheme.headerText.withValues(alpha: 0.8),
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Text(
+                  settings.formatPrice(pack.totalAmount),
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                    color: AppTheme.goldPale,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          for (final shopGroup in pack.shops) ...[
+            if (showShopHeaders)
+              Container(
+                width: double.infinity,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                decoration: const BoxDecoration(
+                  color: AppTheme.surface2,
+                  border: Border(
+                    bottom: BorderSide(color: AppTheme.divider),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    AppTheme.buildShopIcon(
+                      shopGroup.shopIcon,
+                      color: AppTheme.primary,
+                      size: 17,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        shopGroup.shopName,
+                        style: const TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w700,
+                          color: AppTheme.primary,
+                        ),
+                      ),
+                    ),
+                    Text(
+                      settings.formatPrice(shopGroup.totalAmount),
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: AppTheme.goldDark,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ...shopGroup.items.map(
+              (item) => Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                decoration: const BoxDecoration(
+                  border: Border(bottom: BorderSide(color: AppTheme.divider)),
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      constraints: const BoxConstraints(minWidth: 48),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppTheme.goldSoft,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: AppTheme.gold.withValues(alpha: 0.5),
+                        ),
+                      ),
+                      child: Text(
+                        '${item.totalQuantity}×',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          fontSize: 15.5,
+                          fontWeight: FontWeight.w800,
+                          color: AppTheme.primary,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        item.itemName,
+                        style: const TextStyle(
+                          fontSize: 15.5,
+                          fontWeight: FontWeight.w700,
+                          color: AppTheme.textPrimary,
+                        ),
+                      ),
+                    ),
+                    Text(
+                      settings.formatPrice(item.totalAmount),
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 14,
+                        color: AppTheme.primary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
         ],
       ),
     );

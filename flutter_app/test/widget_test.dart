@@ -2,8 +2,15 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:meal_delivery_app/config/app_theme.dart';
 import 'package:meal_delivery_app/models/models.dart';
+import 'package:meal_delivery_app/providers/auth_provider.dart';
 import 'package:meal_delivery_app/providers/cart_provider.dart';
+import 'package:meal_delivery_app/providers/ddu_provider.dart';
 import 'package:meal_delivery_app/providers/locale_provider.dart';
+import 'package:meal_delivery_app/providers/ordering_provider.dart';
+import 'package:meal_delivery_app/screens/ddu/items_summary_tab.dart';
+import 'package:meal_delivery_app/screens/employee/cart_sheet.dart';
+import 'package:meal_delivery_app/services/api_service.dart';
+import 'package:meal_delivery_app/services/socket_service.dart';
 import 'package:meal_delivery_app/widgets/quantity_stepper.dart';
 import 'package:meal_delivery_app/widgets/ssf_chrome.dart';
 import 'package:meal_delivery_app/widgets/status_badges.dart';
@@ -216,5 +223,309 @@ void main() {
     await tester.tap(find.byIcon(Icons.close));
     await tester.pumpAndSettle();
     expect(find.text('تم إنشاء المستخدم بنجاح'), findsNothing);
+  });
+
+  test('buildDepartmentPacks aggregates per department without employee details',
+      () {
+    final overview = DduRoundOverview(
+      round: const OrderingRound(
+        id: 1,
+        title: 'فطور',
+        status: 'open',
+        openedAt: '2026-12-15T07:00:00Z',
+      ),
+      totals: const RoundTotals(
+        totalOrders: 3,
+        totalItems: 6,
+        totalAmount: 550,
+        paidAmount: 0,
+        unpaidAmount: 550,
+        departmentCount: 2,
+        fullPaidDepartments: 0,
+        notFullPaidDepartments: 2,
+      ),
+      allItems: const [],
+      departments: const [],
+      byShop: const [
+        ShopAggregatedGroup(
+          shopName: 'ديبو',
+          shopIcon: 'falafel_wrap',
+          totalQuantity: 4,
+          totalAmount: 510,
+          itemCount: 2,
+          preparedCount: 0,
+        ),
+        ShopAggregatedGroup(
+          shopName: 'معجنات ع ذوقك',
+          shopIcon: 'local_pizza',
+          totalQuantity: 2,
+          totalAmount: 40,
+          itemCount: 1,
+          preparedCount: 0,
+        ),
+      ],
+      orders: const [
+        OrderModel(
+          id: 1,
+          roundId: 1,
+          userId: 10,
+          userName: 'أحمد علي',
+          username: 'ahmad',
+          departmentName: 'البرمجة',
+          totalAmount: 300,
+          isPaid: false,
+          createdAt: '2026-12-15T07:05:00Z',
+          items: [
+            OrderLineItem(
+              id: 1,
+              shopName: 'ديبو',
+              itemName: 'سندويش فلافل',
+              unitPrice: 150,
+              quantity: 2,
+              lineTotal: 300,
+            ),
+          ],
+        ),
+        OrderModel(
+          id: 2,
+          roundId: 1,
+          userId: 11,
+          userName: 'سارة حسن',
+          username: 'sara',
+          departmentName: 'البرمجة',
+          totalAmount: 190,
+          isPaid: false,
+          createdAt: '2026-12-15T07:06:00Z',
+          items: [
+            OrderLineItem(
+              id: 2,
+              shopName: 'ديبو',
+              itemName: 'سندويش فلافل',
+              unitPrice: 150,
+              quantity: 1,
+              lineTotal: 150,
+            ),
+            OrderLineItem(
+              id: 3,
+              shopName: 'معجنات ع ذوقك',
+              itemName: 'جبنة',
+              unitPrice: 20,
+              quantity: 2,
+              lineTotal: 40,
+            ),
+          ],
+        ),
+        OrderModel(
+          id: 3,
+          roundId: 1,
+          userId: 12,
+          userName: 'عمر سالم',
+          username: 'omar',
+          departmentName: 'شبكات',
+          totalAmount: 60,
+          isPaid: false,
+          createdAt: '2026-12-15T07:07:00Z',
+          items: [
+            OrderLineItem(
+              id: 4,
+              shopName: 'ديبو',
+              itemName: 'فول بلبن (60 ل.س)',
+              unitPrice: 60,
+              quantity: 1,
+              lineTotal: 60,
+            ),
+          ],
+        ),
+      ],
+    );
+
+    final packs = buildDepartmentPacks(overview);
+    expect(packs.length, 2);
+
+    final devPack = packs.firstWhere((p) => p.departmentName == 'البرمجة');
+    expect(devPack.totalQuantity, 5);
+    expect(devPack.totalAmount, 490);
+    expect(devPack.shops.length, 2);
+    final devDebo = devPack.shops.firstWhere((s) => s.shopName == 'ديبو');
+    expect(devDebo.items.single.itemName, 'سندويش فلافل');
+    expect(devDebo.items.single.totalQuantity, 3); // 2 + 1 summed across employees!
+
+    // Filter by single shop
+    final pastriesOnly =
+        buildDepartmentPacks(overview, shopFilter: 'معجنات ع ذوقك');
+    expect(pastriesOnly.length, 1);
+    expect(pastriesOnly.single.departmentName, 'البرمجة');
+    expect(pastriesOnly.single.shops.single.items.single.totalQuantity, 2);
+  });
+
+  testWidgets('ItemsSummaryTab defaults to By Department without employee names',
+      (tester) async {
+    final api = ApiService();
+    final socket = SocketService();
+    final overview = DduRoundOverview(
+      round: const OrderingRound(
+        id: 1,
+        title: 'فطور',
+        status: 'open',
+        openedAt: '2026-12-15T07:00:00Z',
+      ),
+      totals: const RoundTotals(
+        totalOrders: 1,
+        totalItems: 3,
+        totalAmount: 450,
+        paidAmount: 0,
+        unpaidAmount: 450,
+        departmentCount: 1,
+        fullPaidDepartments: 0,
+        notFullPaidDepartments: 1,
+      ),
+      departments: const [],
+      allItems: const [
+        AggregatedItem(
+          shopName: 'ديبو',
+          itemName: 'سندويش فلافل',
+          totalQuantity: 3,
+          totalAmount: 450,
+          unitPrice: 150,
+          isPrepared: false,
+          breakdown: [
+            AggregatedItemBreakdown(
+              orderId: 1,
+              departmentName: 'البرمجة',
+              userName: 'أحمد علي',
+              quantity: 3,
+            ),
+          ],
+        ),
+      ],
+      byShop: const [
+        ShopAggregatedGroup(
+          shopName: 'ديبو',
+          shopIcon: 'falafel_wrap',
+          totalQuantity: 3,
+          totalAmount: 450,
+          itemCount: 1,
+          preparedCount: 0,
+          items: [
+            AggregatedItem(
+              shopName: 'ديبو',
+              itemName: 'سندويش فلافل',
+              totalQuantity: 3,
+              totalAmount: 450,
+              unitPrice: 150,
+              isPrepared: false,
+            ),
+          ],
+        ),
+      ],
+      orders: const [
+        OrderModel(
+          id: 1,
+          roundId: 1,
+          userId: 10,
+          userName: 'أحمد علي',
+          username: 'ahmad',
+          departmentName: 'البرمجة',
+          totalAmount: 450,
+          isPaid: false,
+          createdAt: '2026-12-15T07:05:00Z',
+          items: [
+            OrderLineItem(
+              id: 1,
+              shopName: 'ديبو',
+              itemName: 'سندويش فلافل',
+              unitPrice: 150,
+              quantity: 3,
+              lineTotal: 450,
+            ),
+          ],
+        ),
+      ],
+    );
+
+    final auth = AuthProvider(api: api, socket: socket);
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider(create: (_) => LocaleProvider()),
+          ChangeNotifierProvider.value(value: auth),
+          ChangeNotifierProvider(
+            create: (_) => DduProvider(api: api, socket: socket, auth: auth),
+          ),
+        ],
+        child: MaterialApp(
+          locale: const Locale('ar'),
+          theme: AppTheme.buildTheme(),
+          home: Scaffold(body: ItemsSummaryTab(overview: overview)),
+        ),
+      ),
+    );
+
+    expect(find.text('حسب القسم'), findsOneWidget);
+    expect(find.text('البرمجة'), findsOneWidget);
+    expect(find.text('سندويش فلافل'), findsOneWidget);
+    expect(find.text('3×'), findsOneWidget);
+    // Employee names must NOT appear in By Department pack view!
+    expect(find.textContaining('أحمد علي'), findsNothing);
+  });
+
+  testWidgets('CartSheet keeps submit button above Android bottom navigation bar',
+      (tester) async {
+    final api = ApiService();
+    final socket = SocketService();
+    final cart = CartProvider();
+    cart.increment(
+      const MealItem(
+        id: 1,
+        shopId: 1,
+        shopName: 'معجنات ع ذوقك',
+        name: 'مرتديلا',
+        price: 50,
+      ),
+    );
+
+    const screenSize = Size(390, 800);
+    const navBarHeight = 48.0;
+
+    final auth = AuthProvider(api: api, socket: socket);
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider(create: (_) => LocaleProvider()),
+          ChangeNotifierProvider.value(value: auth),
+          ChangeNotifierProvider(
+            create: (_) =>
+                OrderingProvider(api: api, socket: socket, auth: auth),
+          ),
+          ChangeNotifierProvider.value(value: cart),
+        ],
+        child: MediaQuery(
+          data: const MediaQueryData(
+            size: screenSize,
+            padding: EdgeInsets.only(bottom: navBarHeight),
+            viewPadding: EdgeInsets.only(bottom: navBarHeight),
+          ),
+          child: MaterialApp(
+            locale: const Locale('ar'),
+            theme: AppTheme.buildTheme(),
+            home: const Scaffold(
+              body: Align(
+                alignment: Alignment.bottomCenter,
+                child: CartSheet(),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    final submitFinder = find.byType(SsfGoldButton);
+    expect(submitFinder, findsOneWidget);
+    final buttonRect = tester.getRect(submitFinder);
+    // Button's bottom edge must sit clearly above the 48px Android nav bar!
+    expect(
+      buttonRect.bottom,
+      lessThanOrEqualTo(screenSize.height - navBarHeight - 12),
+    );
   });
 }

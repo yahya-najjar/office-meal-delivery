@@ -63,17 +63,26 @@ class _CartSheetState extends State<CartSheet> {
     final canOrder = ordering.activeRound?.isOpen ?? false;
     final byShop = cart.entriesByShop;
 
-    return Container(
-      constraints: BoxConstraints(
-        maxHeight: MediaQuery.of(context).size.height * 0.88,
-      ),
-      decoration: const BoxDecoration(
-        color: AppTheme.surfaceBg,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
+    final mq = MediaQuery.of(context);
+    final keyboardInset = mq.viewInsets.bottom;
+    final bottomSafe =
+        mq.padding.bottom > 0 ? mq.padding.bottom : mq.viewPadding.bottom;
+    final availableHeight =
+        (mq.size.height - keyboardInset).clamp(260.0, mq.size.height);
+
+    return Padding(
+      padding: EdgeInsets.only(bottom: keyboardInset),
+      child: Container(
+        constraints: BoxConstraints(
+          maxHeight: availableHeight * 0.88,
+        ),
+        decoration: const BoxDecoration(
+          color: AppTheme.surfaceBg,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
           Container(
             padding: const EdgeInsets.fromLTRB(20, 12, 12, 12),
             decoration: const BoxDecoration(
@@ -146,7 +155,7 @@ class _CartSheetState extends State<CartSheet> {
 
           if (cart.isEmpty)
             Padding(
-              padding: const EdgeInsets.symmetric(vertical: 64, horizontal: 24),
+              padding: EdgeInsets.fromLTRB(24, 64, 24, 64 + bottomSafe),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -302,7 +311,12 @@ class _CartSheetState extends State<CartSheet> {
             ),
 
             Container(
-              padding: const EdgeInsets.all(16),
+              padding: EdgeInsets.fromLTRB(
+                16,
+                16,
+                16,
+                16 + (keyboardInset > 0 ? 0 : bottomSafe),
+              ),
               decoration: const BoxDecoration(
                 color: Colors.white,
                 border: Border(top: BorderSide(color: AppTheme.border)),
@@ -360,6 +374,7 @@ class _CartSheetState extends State<CartSheet> {
             ),
           ],
         ],
+      ),
       ),
     );
   }

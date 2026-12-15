@@ -348,26 +348,29 @@ class ShopMenuScreen extends StatelessWidget {
       ),
       bottomNavigationBar: cart.isEmpty
           ? null
-          : SafeArea(
-              child: Container(
-                padding: const EdgeInsets.all(14),
-                decoration: const BoxDecoration(
-                  color: Colors.white,
-                  border: Border(top: BorderSide(color: AppTheme.border)),
-                ),
-                child: SsfGoldButton(
-                  onPressed: onOpenCart,
-                  height: 50,
-                  fullWidth: true,
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(s.viewCartCount(cart.totalItemCount)),
-                      Text(
-                        settings.formatPrice(cart.totalAmount),
-                        style: const TextStyle(fontSize: 16),
-                      ),
-                    ],
+          : Container(
+              decoration: const BoxDecoration(
+                color: Colors.white,
+                border: Border(top: BorderSide(color: AppTheme.border)),
+              ),
+              child: SafeArea(
+                top: false,
+                child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: SsfGoldButton(
+                    onPressed: onOpenCart,
+                    height: 50,
+                    fullWidth: true,
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(s.viewCartCount(cart.totalItemCount)),
+                        Text(
+                          settings.formatPrice(cart.totalAmount),
+                          style: const TextStyle(fontSize: 16),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),

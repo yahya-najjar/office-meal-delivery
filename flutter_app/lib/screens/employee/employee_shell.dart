@@ -63,92 +63,98 @@ class _EmployeeShellState extends State<EmployeeShell> {
           initialChildSize: 0.55,
           minChildSize: 0.35,
           maxChildSize: 0.85,
-          builder: (_, scrollCtrl) => Column(
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 16, 12, 12),
-                child: Row(
-                  children: [
-                    const Icon(
-                      Icons.notifications_active_rounded,
-                      color: AppTheme.primary,
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        s.notifications,
-                        style: const TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w700,
-                          color: AppTheme.primary,
-                        ),
+          builder: (_, scrollCtrl) => SafeArea(
+            top: false,
+            child: Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 16, 12, 12),
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.notifications_active_rounded,
+                        color: AppTheme.primary,
                       ),
-                    ),
-                    IconButton(
-                      onPressed: () => Navigator.pop(ctx),
-                      icon: const Icon(Icons.close_rounded),
-                    ),
-                  ],
-                ),
-              ),
-              const Divider(height: 1),
-              Expanded(
-                child: items.isEmpty
-                    ? Center(
-                        child: Padding(
-                          padding: const EdgeInsets.all(24),
-                          child: Text(
-                            s.noNotificationsYet,
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(color: AppTheme.textSecondary),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          s.notifications,
+                          style: const TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w700,
+                            color: AppTheme.primary,
                           ),
                         ),
-                      )
-                    : ListView.separated(
-                        controller: scrollCtrl,
-                        padding: const EdgeInsets.all(14),
-                        itemCount: items.length,
-                        separatorBuilder: (_, _) => const SizedBox(height: 8),
-                        itemBuilder: (_, idx) {
-                          final n = items[idx];
-                          return Card(
-                            child: ListTile(
-                              leading: const CircleAvatar(
-                                backgroundColor: AppTheme.mintLight,
-                                foregroundColor: AppTheme.primary,
-                                child: Icon(
-                                  Icons.delivery_dining_rounded,
-                                  size: 20,
-                                ),
-                              ),
-                              title: Text(
-                                n.title,
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w700,
-                                  fontSize: 14,
-                                ),
-                              ),
-                              subtitle: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  const SizedBox(height: 2),
-                                  Text(n.body, style: const TextStyle(fontSize: 13)),
-                                  const SizedBox(height: 3),
-                                  Text(
-                                    formatOrderTime(n.createdAt, isArabic: s.isAr),
-                                    style: const TextStyle(
-                                      fontSize: 11.5,
-                                      color: AppTheme.textDim,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          );
-                        },
                       ),
-              ),
-            ],
+                      IconButton(
+                        onPressed: () => Navigator.pop(ctx),
+                        icon: const Icon(Icons.close_rounded),
+                      ),
+                    ],
+                  ),
+                ),
+                const Divider(height: 1),
+                Expanded(
+                  child: items.isEmpty
+                      ? Center(
+                          child: Padding(
+                            padding: const EdgeInsets.all(24),
+                            child: Text(
+                              s.noNotificationsYet,
+                              textAlign: TextAlign.center,
+                              style:
+                                  const TextStyle(color: AppTheme.textSecondary),
+                            ),
+                          ),
+                        )
+                      : ListView.separated(
+                          controller: scrollCtrl,
+                          padding: const EdgeInsets.all(14),
+                          itemCount: items.length,
+                          separatorBuilder: (_, _) => const SizedBox(height: 8),
+                          itemBuilder: (_, idx) {
+                            final n = items[idx];
+                            return Card(
+                              child: ListTile(
+                                leading: const CircleAvatar(
+                                  backgroundColor: AppTheme.mintLight,
+                                  foregroundColor: AppTheme.primary,
+                                  child: Icon(
+                                    Icons.delivery_dining_rounded,
+                                    size: 20,
+                                  ),
+                                ),
+                                title: Text(
+                                  n.title,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 14,
+                                  ),
+                                ),
+                                subtitle: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    const SizedBox(height: 2),
+                                    Text(n.body,
+                                        style: const TextStyle(fontSize: 13)),
+                                    const SizedBox(height: 3),
+                                    Text(
+                                      formatOrderTime(n.createdAt,
+                                          isArabic: s.isAr),
+                                      style: const TextStyle(
+                                        fontSize: 11.5,
+                                        color: AppTheme.textDim,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                ),
+              ],
+            ),
           ),
         );
       },
