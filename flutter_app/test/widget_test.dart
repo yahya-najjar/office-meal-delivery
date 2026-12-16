@@ -1,6 +1,9 @@
+import 'dart:io';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:meal_delivery_app/config/app_theme.dart';
+import 'package:meal_delivery_app/l10n/app_localizations.dart';
 import 'package:meal_delivery_app/models/models.dart';
 import 'package:meal_delivery_app/providers/auth_provider.dart';
 import 'package:meal_delivery_app/providers/cart_provider.dart';
@@ -10,6 +13,7 @@ import 'package:meal_delivery_app/providers/ordering_provider.dart';
 import 'package:meal_delivery_app/screens/ddu/items_summary_tab.dart';
 import 'package:meal_delivery_app/screens/employee/cart_sheet.dart';
 import 'package:meal_delivery_app/services/api_service.dart';
+import 'package:meal_delivery_app/services/order_pdf_service.dart';
 import 'package:meal_delivery_app/services/socket_service.dart';
 import 'package:meal_delivery_app/widgets/quantity_stepper.dart';
 import 'package:meal_delivery_app/widgets/ssf_chrome.dart';
@@ -462,6 +466,8 @@ void main() {
     );
 
     expect(find.text('حسب القسم'), findsOneWidget);
+    expect(find.text('تحميل PDF'), findsOneWidget);
+    expect(find.byIcon(Icons.picture_as_pdf_rounded), findsOneWidget);
     expect(find.text('البرمجة'), findsOneWidget);
     expect(find.text('سندويش فلافل'), findsOneWidget);
     expect(find.text('3×'), findsOneWidget);
@@ -527,5 +533,127 @@ void main() {
       buttonRect.bottom,
       lessThanOrEqualTo(screenSize.height - navBarHeight - 12),
     );
+  });
+
+  test('OrderPdfService generates valid multi-page Arabic & English PDFs',
+      () async {
+    final regBytes = File('assets/fonts/Tajawal-Regular.ttf').readAsBytesSync();
+    final boldBytes = File('assets/fonts/Tajawal-Bold.ttf').readAsBytesSync();
+    final regData = ByteData.sublistView(regBytes);
+    final boldData = ByteData.sublistView(boldBytes);
+
+    final manyItems = List.generate(
+      40,
+      (i) => OrderLineItem(
+        id: i + 1,
+        shopName: i.isEven ? 'ديبو' : 'معجنات ع ذوقك',
+        itemName: i.isEven ? 'سندويش فلافل #$i' : 'جبنة #$i',
+        unitPrice: i.isEven ? 150 : 20,
+        quantity: (i % 4) + 1,
+        lineTotal: (i.isEven ? 150 : 20) * ((i % 4) + 1),
+      ),
+    );
+    final aggItems = manyItems
+        .map(
+          (l) => AggregatedItem(
+            shopName: l.shopName,
+            itemName: l.itemName,
+            totalQuantity: l.quantity,
+            totalAmount: l.lineTotal,
+            unitPrice: l.unitPrice,
+            isPrepared: false,
+          ),
+        )
+        .toList();
+
+    final overview = DduRoundOverview(
+      round: const OrderingRound(
+        id: 7,
+        title: 'فطور - ديسمبر ١٦',
+        status: 'open',
+        notes: 'تُغلق الطلبات الساعة 10:30',
+        openedAt: '2026-12-16T07:00:00Z',
+      ),
+      totals: const RoundTotals(
+        totalOrders: 2,
+        totalItems: 100,
+        totalAmount: 8500,
+        paidAmount: 0,
+        unpaidAmount: 8500,
+        departmentCount: 2,
+        fullPaidDepartments: 0,
+        notFullPaidDepartments: 2,
+      ),
+      allItems: aggItems,
+      byShop: [
+        ShopAggregatedGroup(
+          shopName: 'ديبو',
+          shopPhone: '0911111111',
+          shopIcon: 'falafel_wrap',
+          totalQuantity: 50,
+          totalAmount: 7500,
+          itemCount: 20,
+          preparedCount: 0,
+          items: aggItems.where((e) => e.shopName == 'ديبو').toList(),
+        ),
+        ShopAggregatedGroup(
+          shopName: 'معجنات ع ذوقك',
+          shopIcon: 'local_pizza',
+          totalQuantity: 50,
+          totalAmount: 1000,
+          itemCount: 20,
+          preparedCount: 0,
+          items: aggItems.where((e) => e.shopName == 'معجنات ع ذوقك').toList(),
+        ),
+      ],
+      departments: const [],
+      orders: [
+        OrderModel(
+          id: 1,
+          roundId: 7,
+          userId: 1,
+          userName: 'أحمد علي',
+          username: 'ahmad',
+          departmentName: 'البرمجة',
+          totalAmount: 4250,
+          isPaid: false,
+          createdAt: '2026-12-16T07:05:00Z',
+          items: manyItems.sublist(0, 20),
+        ),
+        OrderModel(
+          id: 2,
+          roundId: 7,
+          userId: 2,
+          userName: 'سارة حسن',
+          username: 'sara',
+          departmentName: 'شبكات',
+          totalAmount: 4250,
+          isPaid: false,
+          createdAt: '2026-12-16T07:06:00Z',
+          items: manyItems.sublist(20),
+        ),
+      ],
+    );
+
+    const settings = AppSettings(
+      appName: 'بوابة طلبات الوجبات',
+      currency: 'ل.س ',
+    );
+
+    for (final isAr in [true, false]) {
+      for (final view in ItemsPrepView.values) {
+        final pdfBytes = await OrderPdfService.buildOrderItemsPdf(
+          overview: overview,
+          settings: settings,
+          strings: AppStrings(isAr),
+          view: view,
+          regularFontData: regData,
+          boldFontData: boldData,
+        );
+        expect(pdfBytes.length, greaterThan(2000));
+        // Must start with valid PDF magic header "%PDF-"
+        expect(String.fromCharCodes(pdfBytes.sublist(0, 5)), '%PDF-');
+      }
+    }
   });
 }

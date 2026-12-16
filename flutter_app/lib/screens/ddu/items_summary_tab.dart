@@ -5,6 +5,9 @@ import '../../l10n/app_localizations.dart';
 import '../../models/models.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/ddu_provider.dart';
+import '../../services/order_pdf_service.dart';
+import '../../services/pdf_downloader.dart';
+import '../../widgets/ssf_chrome.dart';
 
 enum ItemsPrepView { byDepartment, byShop, allItems }
 
@@ -172,6 +175,46 @@ class ItemsSummaryTab extends StatefulWidget {
 class _ItemsSummaryTabState extends State<ItemsSummaryTab> {
   ItemsPrepView _view = ItemsPrepView.byDepartment;
   String? _selectedShopFilter;
+  bool _exportingPdf = false;
+
+  Future<void> _downloadPdf(String? effectiveShopFilter) async {
+    if (_exportingPdf) return;
+    final settings = context.read<AuthProvider>().settings;
+    final s = context.trRead;
+    setState(() => _exportingPdf = true);
+    try {
+      final bytes = await OrderPdfService.buildOrderItemsPdf(
+        overview: widget.overview,
+        settings: settings,
+        strings: s,
+        view: _view,
+        shopFilter: effectiveShopFilter,
+      );
+      final fileName = OrderPdfService.buildFileName(
+        overview: widget.overview,
+        view: _view,
+        shopFilter: effectiveShopFilter,
+      );
+      final result = await downloadPdfBytes(bytes, fileName);
+      if (mounted) {
+        showAppToast(
+          context,
+          s.pdfSavedMsg(result.savedLocation),
+          backgroundColor: AppTheme.success,
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        showAppToast(
+          context,
+          e.toString(),
+          backgroundColor: AppTheme.danger,
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _exportingPdf = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -254,39 +297,75 @@ class _ItemsSummaryTabState extends State<ItemsSummaryTab> {
                   ),
                 ],
               ),
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: SegmentedButton<ItemsPrepView>(
-                  showSelectedIcon: false,
-                  segments: [
-                    ButtonSegment(
-                      value: ItemsPrepView.byDepartment,
-                      label: Text(
-                        s.byDepartment,
-                        maxLines: 1,
-                        softWrap: false,
-                      ),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: SegmentedButton<ItemsPrepView>(
+                      showSelectedIcon: false,
+                      segments: [
+                        ButtonSegment(
+                          value: ItemsPrepView.byDepartment,
+                          label: Text(
+                            s.byDepartment,
+                            maxLines: 1,
+                            softWrap: false,
+                          ),
+                        ),
+                        ButtonSegment(
+                          value: ItemsPrepView.byShop,
+                          label: Text(
+                            s.byShop,
+                            maxLines: 1,
+                            softWrap: false,
+                          ),
+                        ),
+                        ButtonSegment(
+                          value: ItemsPrepView.allItems,
+                          label: Text(
+                            s.allItems,
+                            maxLines: 1,
+                            softWrap: false,
+                          ),
+                        ),
+                      ],
+                      selected: {_view},
+                      onSelectionChanged: (sel) =>
+                          setState(() => _view = sel.first),
                     ),
-                    ButtonSegment(
-                      value: ItemsPrepView.byShop,
-                      label: Text(
-                        s.byShop,
-                        maxLines: 1,
-                        softWrap: false,
-                      ),
+                  ),
+                  SsfGoldButton(
+                    onPressed: _exportingPdf
+                        ? null
+                        : () => _downloadPdf(effectiveShopFilter),
+                    height: 40,
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (_exportingPdf)
+                          const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: AppTheme.primaryDark,
+                            ),
+                          )
+                        else
+                          const Icon(Icons.picture_as_pdf_rounded, size: 18),
+                        const SizedBox(width: 6),
+                        Text(
+                          _exportingPdf ? s.generatingPdf : s.downloadPdf,
+                          style: const TextStyle(fontSize: 13),
+                        ),
+                      ],
                     ),
-                    ButtonSegment(
-                      value: ItemsPrepView.allItems,
-                      label: Text(
-                        s.allItems,
-                        maxLines: 1,
-                        softWrap: false,
-                      ),
-                    ),
-                  ],
-                  selected: {_view},
-                  onSelectionChanged: (sel) => setState(() => _view = sel.first),
-                ),
+                  ),
+                ],
               ),
             ],
           ),

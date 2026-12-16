@@ -179,6 +179,13 @@ class AppStrings {
   String deptPackTotalsLine(int qty, int shopCount) => isAr
       ? '$qty صنف إجمالاً${shopCount > 1 ? ' • $shopCount متاجر' : ''}'
       : '$qty total items${shopCount > 1 ? ' • $shopCount shops' : ''}';
+  String get downloadPdf => pick('تحميل PDF', 'Download PDF');
+  String get generatingPdf => pick('جارٍ إنشاء PDF...', 'Creating PDF...');
+  String get pdfItemCol => pick('الصنف', 'Item');
+  String get pdfShopCol => pick('المتجر', 'Shop');
+  String pdfSavedMsg(String path) => isAr
+      ? 'تم حفظ ملف PDF بنجاح: $path'
+      : 'PDF saved successfully: $path';
   String get noItemsInRound => pick('لا توجد أصناف مطلوبة في هذه الجولة بعد', 'No items ordered in this round yet');
   String get noItemsInRoundSub => pick(
         'ستظهر الأعداد المجمّعة من كل الأقسام هنا بشكل فوري.',
